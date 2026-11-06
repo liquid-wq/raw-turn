@@ -82,9 +82,8 @@ Hardcore gibt es noch nicht. Jede Freischaltung wird als Softcore gezählt.
 
 ## Aufbau des Repositorys
 
-In `tool/` liegt das Programm. In `saroo/` liegen meine eigenen Ergänzungen
-der SAROO-Firmware, für die Saturn und für die STM32. In `docs/` liegen die
-Projektseite und die Anschlussanleitung.
+In `tool/` liegt das Programm. In `docs/` liegen die Projektseite und die
+Anschlussanleitung.
 
 ## Fehler und Rückmeldungen
 

@@ -75,9 +75,8 @@ Hardcore is not available yet. Every unlock is recorded as Softcore.
 
 ## Repository layout
 
-`tool/` holds the program. `saroo/` holds my own additions to the SAROO
-firmware, for the Saturn and for the STM32. `docs/` holds the project page
-and the wiring guide.
+`tool/` holds the program. `docs/` holds the project page and the wiring
+guide.
 
 ## Bugs and feedback
 
