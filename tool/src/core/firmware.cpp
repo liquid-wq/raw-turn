@@ -93,12 +93,33 @@ void OrdnerAnlegen(const std::string& pfad) {
 
 uint32_t Crc(const std::vector<uint8_t>& d) { return Crc32(d.data(), d.size()); }
 
+// Laenge des Ergebnisses aus dem Kopf eines BPS-Patches.
+size_t BpsZiellaenge(const unsigned char* p, size_t n) {
+    size_t wert = 0, i = 4;
+    for (int zahl = 0; zahl < 2; ++zahl) {
+        size_t stufe = 1;
+        wert = 0;
+        while (i < n) {
+            const unsigned char b = p[i++];
+            wert += (size_t)(b & 0x7F) * stufe;
+            if (b & 0x80) break;
+            stufe <<= 7;
+            wert += stufe;
+        }
+    }
+    return wert;
+}
+
 FwLage Lage(const Teil& t, const std::vector<uint8_t>& d) {
     uint32_t cq = 0, cz = 0;
     BpsPruefsummen(t.patch, t.patch_laenge, &cq, &cz);
     const uint32_t c = Crc(d);
     if (c == cq) return FwLage::Original;
     if (c == cz) return FwLage::RawTurn;
+    // Ueber die Befehlszeile aufgespielt (saroo_shell.h) ist die Datei auf 128
+    // Byte aufgefuellt.
+    const size_t n = BpsZiellaenge(t.patch, t.patch_laenge);
+    if (d.size() > n && d.size() - n < 128 && Crc32(d.data(), n) == cz) return FwLage::RawTurn;
     return FwLage::Anders;
 }
 
@@ -116,7 +137,8 @@ std::string Md5Hex(const std::string& d) {
 // Laedt und entpackt das offizielle Paket in einen Ordner unter %TEMP%.
 // Entpackt wird mit dem tar, das Windows 10 und 11 mitbringen; es liest auch
 // RAR. Einmal geholt, bleibt das Paket fuer weitere Laeufe liegen.
-bool PaketHolen(std::string* ordner, std::vector<std::string>* log, std::string* fehler) {
+bool PaketHolen(std::string* ordner, std::vector<std::string>* log, std::string* fehler,
+                bool grundlage) {
     char tmp[MAX_PATH];
     if (!::GetTempPathA(MAX_PATH, tmp)) { *fehler = T("Kein Ordner für Zwischendateien."); return false; }
     const std::string basis = Pfad(tmp, "raw-turn_saroo_v0.9");
@@ -124,7 +146,8 @@ bool PaketHolen(std::string* ordner, std::vector<std::string>* log, std::string*
     if (Existiert(Pfad(basis, kTeile[0].paketpfad)) && Existiert(Pfad(basis, kTeile[1].paketpfad)))
         return true;
 
-    log->push_back(T("Lade die offizielle SAROO-Firmware v0.9 von der Seite des SAROO-Projekts…"));
+    log->push_back(grundlage ? T("Lade die offizielle SAROO-Firmware v0.9 als Grundlage. RAW-TURN baut seine Änderungen ein und spielt sie dann auf.")
+                             : T("Lade die offizielle SAROO-Firmware v0.9 von der Seite des SAROO-Projekts…"));
     const HttpAntwort a = HttpGet(kPaketHost, kPaketPfad, 60000);
     if (!a.ok || a.status != 200) {
         *fehler = std::string(T("Herunterladen fehlgeschlagen: ")) +
@@ -173,14 +196,14 @@ bool PaketHolen(std::string* ordner, std::vector<std::string>* log, std::string*
 // dem Paket, in dieser Reihenfolge.
 bool OriginalHolen(const std::string& wurzel, const Teil& t, std::string* paket,
                    std::vector<uint8_t>* aus, std::vector<std::string>* log,
-                   std::string* fehler) {
+                   std::string* fehler, bool grundlage) {
     const std::string orte[2] = {Pfad(wurzel, t.kartenpfad),
                                  Pfad(Pfad(wurzel, kSicherung), t.name)};
     for (const std::string& o : orte) {
         std::vector<uint8_t> d;
         if (Lesen(o, &d) && Lage(t, d) == FwLage::Original) { *aus = std::move(d); return true; }
     }
-    if (paket->empty() && !PaketHolen(paket, log, fehler)) return false;
+    if (paket->empty() && !PaketHolen(paket, log, fehler, grundlage)) return false;
     std::vector<uint8_t> d;
     if (!Lesen(Pfad(*paket, t.paketpfad), &d) || Lage(t, d) != FwLage::Original) {
         *fehler = std::string(T("Im Paket fehlt: ")) + t.name;
@@ -236,7 +259,7 @@ bool FirmwarePatchen(const std::string& wurzel, std::vector<std::string>* log,
     std::vector<uint8_t> ergebnis[kFwTeile];
     for (int i = 0; i < kFwTeile; ++i) {
         std::vector<uint8_t> original;
-        if (!OriginalHolen(wurzel, kTeile[i], &paket, &original, log, fehler)) return false;
+        if (!OriginalHolen(wurzel, kTeile[i], &paket, &original, log, fehler, true)) return false;
         std::string f;
         if (!BpsAnwenden(kTeile[i].patch, kTeile[i].patch_laenge, original, &ergebnis[i], &f)) {
             *fehler = std::string(kTeile[i].name) + ": " + T(f.c_str());
@@ -271,6 +294,31 @@ bool FirmwarePatchen(const std::string& wurzel, std::vector<std::string>* log,
     return true;
 }
 
+bool FirmwareErzeugen(std::string dateien[kFwTeile], std::vector<std::string>* log,
+                      std::string* fehler, bool original_senden) {
+    std::string paket;
+    if (!PaketHolen(&paket, log, fehler, !original_senden)) return false;
+    const std::string ordner = Pfad(paket, original_senden ? "usb_original" : "usb");
+    OrdnerAnlegen(ordner);
+    for (int i = 0; i < kFwTeile; ++i) {
+        std::vector<uint8_t> original, neu;
+        if (!OriginalHolen(paket, kTeile[i], &paket, &original, log, fehler, true)) return false;
+        std::string f;
+        if (original_senden) {
+            neu = original;
+        } else if (!BpsAnwenden(kTeile[i].patch, kTeile[i].patch_laenge, original, &neu, &f)) {
+            *fehler = std::string(kTeile[i].name) + ": " + T(f.c_str());
+            return false;
+        }
+        dateien[i] = Pfad(ordner, kTeile[i].name);
+        if (!Schreiben(dateien[i], neu)) {
+            *fehler = std::string(T("Schreiben fehlgeschlagen: ")) + kTeile[i].name;
+            return false;
+        }
+    }
+    return true;
+}
+
 bool FirmwareZurueck(const std::string& wurzel, std::vector<std::string>* log,
                      std::string* fehler) {
     if (!IstOrdner(Pfad(wurzel, "SAROO"))) {
@@ -285,7 +333,7 @@ bool FirmwareZurueck(const std::string& wurzel, std::vector<std::string>* log,
             aus_sicherung[i] = true;
             continue;
         }
-        if (!OriginalHolen(wurzel, kTeile[i], &paket, &daten[i], log, fehler)) return false;
+        if (!OriginalHolen(wurzel, kTeile[i], &paket, &daten[i], log, fehler, false)) return false;
     }
     for (int i = 0; i < kFwTeile; ++i) {
         if (!Schreiben(Pfad(wurzel, kTeile[i].kartenpfad), daten[i])) {

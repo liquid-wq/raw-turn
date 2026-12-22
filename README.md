@@ -34,27 +34,38 @@ wire it.
 
 ## Getting started
 
-1. Download the latest release of the program and start it.
-2. Put the SAROO's SD card into your PC. Under **Set up SAROO** click
-   **Firmware and games…**, choose the card and click **Patch firmware**.
-3. Put the card back into the SAROO and switch the Saturn on. There is no
-   firmware update to run in the SAROO menu.
-4. Log in with your RetroAchievements account. The program finds the serial
-   adapter by itself.
-5. Start a game. The first time, the program prepares it and sends the SAROO
-   what it needs. From the next start of that game on, the achievements
-   count.
+1. Download the latest release, unpack it and start `raw-turn.exe`. The setup
+   wizard opens by itself and guides you through every step.
+2. Leave the SD card in the SAROO, connect the USB adapter to the PC and
+   switch the Saturn on. The program finds the SAROO by itself and installs
+   the RAW-TURN firmware over USB. Then switch the Saturn off and on once.
+3. Log in with your RetroAchievements account.
+4. Click **Prepare all games over USB**. This takes a few minutes, and after
+   that the achievements count from the first start of a game. You can skip
+   this step. Each game then has to be started twice the first time.
+5. Start a game. The program recognises it and shows its achievements.
 
-The program does not ship any SAROO firmware. It takes the official firmware
-v0.9 by tpunix, from your card or straight from the SAROO project's release
-page, and applies my patches to it on your PC. Only the two files the SAROO
-loads from the card at every start are patched, the STM32 program and the
-Saturn program. The FPGA stays the official one. If your card holds a
-different firmware, the patched official one replaces it. Whatever was on the
-card before is backed up first, and **Restore original** puts it back.
+Installing over USB needs the official SAROO firmware v0.9 on the cartridge.
+You can also install with the SD card in the PC; the wizard offers both ways.
 
-In the same window you can prepare every game on the card in one go. The
-program then writes into `saroocfg.txt` and makes a backup of it first.
+The program does not ship any SAROO firmware. It downloads the official
+firmware v0.9 by tpunix from the SAROO project's release page, or takes it
+from your card, and applies my patches to it on your PC. Only the two files
+the SAROO loads from the card at every start are patched, the STM32 program
+and the Saturn program. The FPGA stays the official one. Your games and saves
+are not changed.
+
+Under **Options** you can go back to the official firmware at any time.
+
+## Popups on your TV (optional)
+
+If you play through an OSSC, RAW-TURN can show achievement popups right in the
+picture on your TV. The OK button on the OSSC remote opens the achievement
+list of the running game. This needs an OSSC with the
+[RAW-BEAM](https://github.com/liquid-wq/raw-beam) firmware and a USB-Blaster.
+Switch it on in the last step of the setup wizard or under **Options**. The
+[setup guide](https://liquid-wq.github.io/raw-beam/setup.html#blaster) shows
+how to connect the USB-Blaster.
 
 ## Save states
 
@@ -71,7 +82,12 @@ that are prepared and lets you remove single ones.
 
 ## Good to know
 
-Hardcore is not available yet. Every unlock is recorded as Softcore.
+- Hardcore is not available yet. Every unlock is recorded as Softcore.
+- A few very large achievement sets do not fit. The program tells you, and the
+  game runs normally without achievements.
+- The program is available in English, German, Spanish, Portuguese, French,
+  Italian and Polish.
+- When a new version is out, the program tells you and can update itself.
 
 ## Repository layout
 
@@ -90,7 +106,10 @@ RAW-TURN is free to use. The source is public to read and audit, but it is
 not open source — see [LICENSE](LICENSE). Third-party components are listed
 in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-There is also a Mega Drive version, [MEGA-RAW](https://github.com/liquid-wq/mega-raw),
-and a NES version, [RAW-NES](https://github.com/liquid-wq/raw-nes).
+There are counterparts for other consoles too:
+[MEGA-RAW](https://github.com/liquid-wq/mega-raw) (Mega Drive),
+[RAW-NES](https://github.com/liquid-wq/raw-nes) (NES),
+[RAW-SNES](https://github.com/liquid-wq/raw-snes) (Super Nintendo) and
+[DREAM-RAW](https://github.com/liquid-wq/dream-raw) (Dreamcast).
 
 Liqui

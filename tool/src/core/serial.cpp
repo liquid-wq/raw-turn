@@ -148,40 +148,69 @@ Sicherheit HoereHin(const std::string& geraet, int baud, int ms) {
 
 int Rang(Sicherheit s) {
     switch (s) {
-        case Sicherheit::Frames: return 3;
-        case Sicherheit::Text:   return 2;
-        case Sicherheit::Bytes:  return 1;
+        case Sicherheit::Frames: return 2;
+        case Sicherheit::Text:   return 1;
         default:                 return 0;
     }
 }
 
 }  // namespace
 
+int WaehlePort(const std::vector<PortInfo>& ports, const std::vector<Sicherheit>& gehoert) {
+    if (ports.empty()) return -1;
+    int bester = 0;
+    for (size_t i = 1; i < ports.size() && i < gehoert.size(); ++i)
+        if (Rang(gehoert[i]) > Rang(gehoert[(size_t)bester])) bester = (int)i;
+    return bester;
+}
+
+const PortInfo* EinzigerAdapter(const std::vector<PortInfo>& ports) {
+    const PortInfo* einer = nullptr;
+    for (const PortInfo& p : ports) {
+        if (p.adapter.empty()) continue;
+        if (einer) return nullptr;
+        einer = &p;
+    }
+    return einer;
+}
+
+std::string PortMerkmal(const PortInfo& p) {
+    char t[24];
+    std::snprintf(t, sizeof(t), " %04X:%04X", p.vid, p.pid);
+    return p.geraet + t;
+}
+
+std::string AutoPort(const std::vector<PortInfo>& ports, const std::string& gemerkt) {
+    if (!gemerkt.empty())
+        for (const PortInfo& p : ports)
+            if (PortMerkmal(p) == gemerkt) return p.geraet;
+    const PortInfo* einer = EinzigerAdapter(ports);
+    return einer ? einer->geraet : std::string();
+}
+
 Suchergebnis SuchePort(const std::string& bevorzugt, int baud, int ms_je_port,
-                       void (*fortschritt)(const char*, void*), void* benutzerdaten) {
+                       void (*fortschritt)(const char*, void*), void* benutzerdaten,
+                       bool nur_adapter) {
     Suchergebnis erg;
     erg.alle = OrdnePorts(bevorzugt);
+    if (nur_adapter)
+        erg.alle.erase(std::remove_if(erg.alle.begin(), erg.alle.end(),
+                                      [](const PortInfo& p) { return p.adapter.empty(); }),
+                       erg.alle.end());
     if (erg.alle.empty()) return erg;
 
-    int bester = -1;
-    Sicherheit beste = Sicherheit::Nichts;
-
+    std::vector<Sicherheit> gehoert;
     for (size_t i = 0; i < erg.alle.size(); ++i) {
         if (fortschritt) fortschritt(erg.alle[i].geraet.c_str(), benutzerdaten);
-        const Sicherheit s = HoereHin(erg.alle[i].geraet, baud, ms_je_port);
-        if (s == Sicherheit::Frames) {
-            erg.gefunden = true;
-            erg.port = erg.alle[i];
-            erg.sicherheit = s;
-            erg.erlaeuterung = SicherheitText(s);
-            return erg;                      // besser wird es nicht
-        }
-        if (Rang(s) > Rang(beste)) { beste = s; bester = (int)i; }
+        gehoert.push_back(HoereHin(erg.alle[i].geraet, baud, ms_je_port));
+        if (gehoert.back() == Sicherheit::Frames) break;   // besser wird es nicht
     }
+    const size_t bester = (size_t)WaehlePort(erg.alle, gehoert);
+    const Sicherheit beste = bester < gehoert.size() ? gehoert[bester] : Sicherheit::Nichts;
 
     erg.gefunden = true;
-    if (bester >= 0) {
-        erg.port = erg.alle[(size_t)bester];
+    if (beste != Sicherheit::Nichts) {
+        erg.port = erg.alle[bester];
         erg.sicherheit = beste;
         erg.erlaeuterung = SicherheitText(beste);
     } else {
@@ -270,7 +299,7 @@ int SerialPort::Lesen(uint8_t* puffer, int max_bytes, int timeout_ms) {
 }
 
 bool SerialPort::Schreiben(const uint8_t* daten, int anzahl) {
-    if (!handle_ || anzahl <= 0) return false;
+    if (!handle_ || anzahl <= 0 || gesperrt) return false;
     int raus = 0;
     while (raus < anzahl) {
         DWORD n = 0;

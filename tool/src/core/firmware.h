@@ -19,6 +19,10 @@ namespace core {
 
 constexpr int kFwTeile = 2;
 
+// Baudatum der gepatchten mcuapp.bin, wie sie es beim Einschalten meldet
+// ("ra: mcuapp <Datum> <Zeit>"). Der Selbsttest prueft es gegen den Patch.
+constexpr const char* kFwBau = "Oct  1 2026 17:02:07";
+
 enum class FwLage {
     Fehlt,       // nicht auf der Karte
     Original,    // offizielle v0.9
@@ -47,6 +51,12 @@ FwStand FirmwarePruefen(const std::string& wurzel);
 // Ergebnisse. Meldungen landen in `log`, schon uebersetzt.
 bool FirmwarePatchen(const std::string& wurzel, std::vector<std::string>* log,
                      std::string* fehler);
+
+// Legt beide gepatchten Dateien unter %TEMP% ab, zum Senden ueber die serielle
+// Leitung. Reihenfolge wie FwStand::teile: mcuapp.bin, ssfirm.bin.
+// `original`: statt dessen die unveraenderte offizielle v0.9.
+bool FirmwareErzeugen(std::string dateien[kFwTeile], std::vector<std::string>* log,
+                      std::string* fehler, bool original = false);
 
 // Schreibt die Sicherung zurueck, sonst die offizielle v0.9.
 bool FirmwareZurueck(const std::string& wurzel, std::vector<std::string>* log,

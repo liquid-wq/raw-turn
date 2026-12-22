@@ -20,6 +20,7 @@
 
 #include "app_state.h"
 #include "core/protocol.h"
+#include "core/saroo_shell.h"
 #include "core/serial.h"
 
 class Connection {
@@ -53,6 +54,24 @@ public:
     // Der Lese-Thread übernimmt das Senden, damit nichts zwischen die Frames
     // gerät. Rückmeldung kommt später über das Protokoll.
     void HookSenden(const std::string& kennung, const std::string& inhalt);
+    // Wie HookSenden, fuer viele Saetze nacheinander und ohne Meldung je Satz.
+    // Der naechste darf erst folgen, wenn HookGespeichert() gestiegen ist: Die
+    // Firmware hat nur einen Puffer.
+    void HookSerie(const std::string& kennung, const std::string& inhalt);
+    int  HookGespeichert() const { return hook_gespeichert_.load(); }
+    // Zeile nur fuer die Aufzeichnung.
+    void Notiz(const std::string& text);
+    // Steigt, wenn die SAROO einen Satz der Serie ablehnt: gleich noch einmal senden.
+    int  HookAbgelehnt() const { return hook_abgelehnt_.load(); }
+
+    // Alle Spiele der Karte ueber die Leitung lesen, siehe core::ShellBibliothek.
+    bool BibliothekStarten();
+    void BibliothekAbbrechen() { bib_abbruch_ = true; }
+    // 0 = laeuft oder nie gestartet, 1 = gut, -1 = gescheitert.
+    int  BibliothekErgebnis() const { return bib_ergebnis_.load(); }
+    int  BibliothekGelesen() const { return bib_gelesen_.load(); }
+    int  BibliothekGesamt() const { return bib_gesamt_.load(); }
+    std::vector<core::ShellSpiel> BibliothekAbholen(std::vector<std::string>* unlesbar, std::string* fehler);
     bool HookSendeLaeuft() const { return hook_sendet_.load(); }
 
     // Speicherstand-Auftrag an die Saturn (core::kStand...). Der Lese-Thread
@@ -74,7 +93,16 @@ public:
     // false, wenn die Datei nicht lesbar ist oder schon ein Transfer läuft.
     bool DateiSenden(const std::string& quelle, const std::string& zielpfad,
                      std::string* fehler);
+    // Beide Firmware-Dateien über die Befehlszeile der offiziellen Firmware
+    // aufspielen, siehe core/saroo_shell.h. Fortschritt und Ausgang wie bei
+    // DateiSenden.
+    bool ShellAufspielen(const std::string& ssfirm, const std::string& mcuapp,
+                         std::string* fehler);
+    // Klartext des letzten Fehlschlags von ShellAufspielen.
+    std::string ShellMeldung() { std::lock_guard<std::mutex> g(sperre_); return shell_meldung_; }
     bool DateiSendeLaeuft() const { return datei_sendet_.load(); }
+    // Ausgang des letzten Transfers: 0 = keiner oder läuft noch, 1 = gut, -1 = gescheitert.
+    int  DateiErgebnis() const { return datei_ergebnis_.load(); }
     // 0 bis 100, nur währenddessen aussagekräftig.
     int  DateiFortschritt() const { return datei_prozent_.load(); }
     // Bricht einen laufenden Transfer ab. Das Gerät räumt seine Zwischendatei
@@ -173,6 +201,29 @@ private:
     uint8_t datei_seq_ = 0;
     unsigned long datei_gewartet_ = 0;    // GetTickCount beim letzten Senden
     unsigned long datei_beginn_ = 0;
+    std::atomic<int> datei_ergebnis_{0};
+
+    std::atomic<int> hook_gespeichert_{0};
+    std::atomic<int> hook_abgelehnt_{0};
+    bool hook_serie_ = false;             // unter sperre_
+
+    // Bibliothek lesen. Liste und Fehlertext unter sperre_.
+    std::atomic<bool> bib_auftrag_{false}, bib_abbruch_{false};
+    std::atomic<int>  bib_ergebnis_{0}, bib_gelesen_{0}, bib_gesamt_{0};
+    std::vector<core::ShellSpiel> bib_spiele_;
+    std::vector<std::string> bib_unlesbar_;
+    std::string bib_fehler_;
+    void BibliothekSchritt(core::SerialPort& port);
+    // Die Firmware meldet danach weiter das zuletzt gelesene Spiel, obwohl
+    // keines laeuft. Gilt bis zum naechsten Spielstart. Nur Lese-Thread.
+    bool info_sperre_ = false;
+
+    // Aufspielen ueber die Befehlszeile, unter sperre_.
+    bool shell_auftrag_ = false;
+    std::string shell_meldung_;
+    std::vector<uint8_t> shell_ssfirm_, shell_mcuapp_;
+    // Fuehrt den Auftrag aus und haelt den Lese-Thread so lange an.
+    bool ShellSchritt(core::SerialPort& port);   // false: Empfang kann haengen
 
     // Den Transfer beenden und melden. Laeuft im Lese-Thread.
     void DateiEnde(bool gut, const std::string& text);
@@ -231,6 +282,7 @@ private:
     std::string klartext_rest_;          // nur der Lese-Thread
     bool bootrom_erwartet_ = false;      // "Size" gleich danach gehoert zur ssfirm
     app::State::Firmware firmware_;      // unter sperre_
+    bool lage_geraten_ = false;          // Menue angenommen, nicht gehoert (nur Lese-Thread)
 
     // Zustand des Geraets, nicht nur des Anschlusses.
     app::State::Geraet geraet_ = app::State::Geraet::Getrennt;

@@ -407,7 +407,9 @@ std::vector<Frame> FrameParser::Fuettern(const uint8_t* data, size_t len) {
             ++frames_ok;
             puffer_.erase(puffer_.begin(), puffer_.begin() + gesamt);
         } else {
-            ++frames_crc_fehler;
+            // Diesen Typ sendet nur der PC. Kommt er zurueck, hat die Shell der
+            // offiziellen Firmware ihn wiederholt: kein Uebertragungsfehler.
+            if (typ != 0x7B) ++frames_crc_fehler;
             if (crc_proben.size() < 64) {
                 // Kopf, dann bis zu 40 Nutzbytes, dann die Pruefsumme.
                 static const char* hex = "0123456789ABCDEF";
@@ -430,6 +432,15 @@ std::vector<Frame> FrameParser::Fuettern(const uint8_t* data, size_t len) {
         }
     }
     return ergebnis;
+}
+
+bool ShellEcho(std::string* rest, const uint8_t* daten, size_t anzahl) {
+    static const std::string muster = "\xA5\x5A{1a}";
+    rest->append((const char*)daten, anzahl);
+    const bool da = rest->find(muster) != std::string::npos;
+    if (da) rest->clear();
+    else if (rest->size() >= muster.size()) rest->erase(0, rest->size() - muster.size() + 1);
+    return da;
 }
 
 }  // namespace core

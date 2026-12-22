@@ -2,9 +2,8 @@
 //
 // Format: Magic, TYPE, SEQ, LEN, Nutzdaten, CRC-8. Big-Endian auf dem Draht.
 //
-// KEINE Oberflaechen-Bibliothek. Diese Schicht laesst sich unveraendert auf
-// anderen Zielen uebersetzen -- dieselbe Regel, die sich in mega-raw beim
-// Sprung auf den ESP32 ausgezahlt hat.
+// Ohne Oberflaechen-Bibliothek, damit sich diese Schicht unveraendert auf
+// anderen Zielen uebersetzen laesst.
 #pragma once
 
 #include <cstdint>
@@ -24,7 +23,7 @@ constexpr uint8_t kProtocolVersion = 2;
 
 // 4 Byte FRAME_COUNT am Anfang jedes WATCH_REPORT-Payloads.
 //
-// Warum noetig: SEQ erzeugt die STM32 als Absender und zaehlt weiter, auch
+// SEQ erzeugt die STM32 als Absender und zaehlt weiter, auch
 // wenn der Hook auf der Saturn laengst steht. Nur ein vom Hook selbst
 // gepflegter Zaehler macht einen toten Hook von einem unveraenderten
 // Spielzustand unterscheidbar.
@@ -51,7 +50,7 @@ constexpr uint8_t kTypeGameInfo    = 0x04;
 // Hook-Satz zum Gerät schicken, damit die SAROO ihn selbst auf ihre SD-Karte
 // schreibt.
 //
-// Warum überhaupt: Beim Spielen steckt die Karte in der SAROO, der PC kommt
+// Beim Spielen steckt die Karte in der SAROO, der PC kommt
 // nicht heran. Die Firmware legt den Satz in `/SAROO/rahook_<Kennung>.txt` ab
 // und hängt seine M_-Zeilen beim nächsten Start dieses Spiels an den
 // Konfigurationspuffer an. saroocfg.txt bleibt unangetastet.
@@ -88,14 +87,14 @@ std::vector<uint8_t> BaueTvBlitz(uint16_t wert, uint8_t seq = 0);
 // Die Quittung ist die Bremse: Ohne sie ueberholt die Leitung bei einem Megabit
 // die SD-Karte. Erst nach der Quittung geht der naechste Block raus.
 //
-// Die Folgenummern muessen innerhalb eines Transfers luecklenlos aufsteigen; das
+// Die Folgenummern muessen innerhalb eines Transfers lueckenlos aufsteigen; das
 // Geraet bricht sonst ab. Ein abgebrochener Transfer laesst die Zieldatei
 // unberuehrt, geschrieben wird geraeteseitig zuerst nach <pfad>.$$$.
 constexpr uint8_t kTypeFileBegin   = 0x15;
 constexpr uint8_t kTypeFileData    = 0x16;
 constexpr uint8_t kTypeFileEnd     = 0x17;
 
-// Muessen zu RA_FILE_BLOCK und zur Rahmengroesse in ra_mailbox.c passen.
+// Muessen zu Blocklaenge und Rahmengroesse der Firmware passen.
 constexpr int kFileBlockBytes      = 4000;
 constexpr int kFileRahmenNutz      = 250;
 
@@ -107,8 +106,7 @@ std::vector<uint8_t> BaueFileEnd(uint32_t laenge, uint32_t summe, uint8_t seq);
 // Speicherstaende. PC -> Geraet: Vorgang und Slot. Geraet -> PC: Antwort der
 // Saturn samt Uebersicht aller Slots, sobald ein Vorgang fertig ist -- auch
 // nach Schnellspeichern mit L + R + Unten, das ohne Auftrag vom PC ausgeloest
-// wird. Gegenstueck: TYPE_STAND in ra_mailbox.c, RA_AUFTRAG_WORT in
-// ra_ingame.c.
+// wird.
 constexpr uint8_t kTypeStand       = 0x18;
 constexpr uint8_t kTypeStandAntw   = 0x19;
 constexpr uint8_t kStandSpeichern  = 1;
@@ -137,16 +135,21 @@ struct StandSlot {
 
 // Uhrzeit des PC an das Geraet, 7 Byte BCD wie oben. Die Saturn nimmt sie fuer
 // Datum und Uhrzeit eines Speicherstands, weil die Konsolenuhr oft nicht
-// gelesen werden kann. Gegenstueck: TYPE_UHR in ra_mailbox.c.
+// gelesen werden kann.
 constexpr uint8_t kTypeUhr         = 0x1A;
+
+// Die Shell der SAROO ohne RAW-TURN-Ergaenzung schreibt jeden empfangenen
+// Rahmen als Text zurueck, Steuerzeichen als "{1a}". Der Uhr-Rahmen kommt dann
+// als A5 5A "{1a}" wieder. `rest` haelt das Ende des letzten Blocks fest, damit
+// ein geteilter Rahmen auch erkannt wird.
+bool ShellEcho(std::string* rest, const uint8_t* daten, size_t anzahl);
 std::vector<uint8_t> BaueUhrJetzt(uint8_t seq = 0);
 // Aenderungsprotokoll. Die Saturn legt in
 // jedem Bild jede geaenderte Watch-Adresse ab, die STM32 reicht die
 // Datensaetze unveraendert weiter. Nutzdaten: Merker (Bit 0 = davor fehlen
 // Datensaetze), dann je 8 Byte Kopf und Wert, big-endian. Kopf = Eintrag<<16 |
 // Bild (untere 16 Bit); Eintrag 0xFFFF schliesst ein Bild ab, Wert = volle
-// Bildnummer. Gegenstueck: TYPE_PROT in ra_mailbox.c, RA_PROT_SDRAM in
-// ra_ingame.c.
+// Bildnummer.
 constexpr uint8_t kTypeProt        = 0x1B;
 // Dauer der Erfassung auf der Saturn, letzte und groesste, je 4 Byte in us.
 constexpr uint8_t kTypeProtZeit    = 0x1C;
@@ -171,7 +174,7 @@ bool LiesStandAntwort(const struct Frame& f, StandAntwort* aus);
 // Hook-Satz wie Datei.
 const char* AckGrundText(uint8_t status);
 
-// Muss zu RA_HOOK_MAX in ra_mailbox.c passen.
+// Muss zur Obergrenze der Firmware passen.
 constexpr int kHookMaxBytes        = 12288;
 constexpr int kDiscKopfLaenge      = 512;
 constexpr int kGameInfoTeilLaenge  = 128;

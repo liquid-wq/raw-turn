@@ -249,6 +249,12 @@ bool Einstellungen::Laden(const std::string& pfad) {
         else if (k == "sprache")    sprache = v;
         else if (k == "goldblitz")  goldblitz = v;
         else if (k == "anzeige")    anzeige = v;
+        else if (k == "popup_ossc") popup_ossc = v;
+        else if (k == "merken")     merken = v;
+        else if (k == "token")      token = v;
+        else if (k == "einrichtung") einrichtung = v;
+        else if (k == "liste") liste = v;
+        else if (k == "nachricht") nachricht = v;
     }
     return true;
 }
@@ -266,6 +272,12 @@ bool Einstellungen::Speichern(const std::string& pfad) const {
     f << "sprache="    << sprache    << "\n";
     f << "goldblitz="  << goldblitz  << "\n";
     f << "anzeige="    << anzeige    << "\n";
+    f << "popup_ossc=" << popup_ossc << "\n";
+    f << "merken="     << merken     << "\n";
+    f << "token="      << token      << "\n";
+    f << "einrichtung=" << einrichtung << "\n";
+    f << "liste=" << liste << "\n";
+    f << "nachricht=" << nachricht << "\n";
     return true;
 }
 

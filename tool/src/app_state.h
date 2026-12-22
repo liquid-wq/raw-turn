@@ -1,13 +1,7 @@
 // Der Zustand, den die Oberflaeche anzeigt.
 //
-// WICHTIG: Hier stehen keine Beispieldaten. Alles ist leer, bis die
-// Kernschicht es fuellt. Eine Oberflaeche, die erfundene Werte zeigt, als
-// waeren sie echt ("Verbunden mit COM3", "angemeldet als ..."), fuehrt in die
-// Irre.
-//
-// Diese Struktur ist bewusst frei von Oberflaechen-Bibliothek. Sie ist die
-// Naht, an der spaeter der echte Protokoll-, Mailbox- und RA-Teil andockt,
-// nach derselben Regel wie in mega-raw.
+// Alle Felder sind leer, bis die Kernschicht sie fuellt. Keine
+// Oberflaechen-Bibliothek in dieser Datei.
 #pragma once
 
 #include <string>
@@ -18,9 +12,13 @@ namespace app {
 struct Achievement {
     int id = 0;
     std::string titel;
-    std::string beschreibung;   // Tooltip in der Liste
+    std::string beschreibung;
     int punkte = 0;
+    int art = 0;                // RC_ACHIEVEMENT_TYPE_...
     bool freigeschaltet = false;
+    std::string badge;
+    float anteil = -1.0f;       // Fortschritt 0..1, unter 0 = keiner
+    std::string fortschritt;    // "3/10" oder "30%"
 };
 
 // Frisch freigeschaltet, fuer die Einblendung. Das Badge ist das rohe PNG,
@@ -55,10 +53,9 @@ struct State {
 
     // --- Verbindung ---
     //
-    // Vier Stufen statt eines Ja/Nein. Ein offener Anschluss beweist gar
-    // nichts: Ein USB-TTL-Adapter laesst sich immer oeffnen, auch wenn nichts
-    // daran haengt. Erst SAROO-Klartext beweist das Geraet, erst Frames
-    // beweisen den Hook.
+    // Stufen der Verbindung: Ein offener Anschluss allein belegt kein Geraet, denn
+    // ein USB-TTL-Adapter laesst sich immer oeffnen. SAROO-Klartext belegt das
+    // Geraet, Frames belegen den Hook.
     enum class Geraet {
         Getrennt,
         PortOffen,      // Anschluss offen, aber noch nichts gehoert
@@ -80,18 +77,21 @@ struct State {
 
     // --- Welcher Firmware-Stand läuft gerade wirklich? ---
     //
-    // Alles hieraus liest die Kernschicht aus der Klartextausgabe der SAROO
-    // mit. Ohne diese Anzeige steht es nur im durchlaufenden Protokoll, und
-    // dort fällt nicht auf, wenn ein Stand gar nicht auf der Karte gelandet
-    // ist.
+    // Gelesen aus der Klartextausgabe der SAROO.
     //
     // Leer heißt immer "noch nicht gehört", nie "nicht vorhanden".
     struct Firmware {
         std::string stm32_bau;      // Baudatum der laufenden App, "SSMaster start!"
         std::string ra_bau;         // Baudatum unseres Patches, aus den ra:-Zeilen
         bool ra_patch = false;      // unser Patch meldet sich überhaupt
+        // Was die Saturn gerade zeigt, aus dem Klartext: Das Menue liest beim
+        // Oeffnen die Spieleliste, ein Spielstart seinen Abschnitt.
+        enum class Lage { Unbekannt, Menue, Spiel } lage = Lage::Unbekannt;
+        int starts = 0;             // wie oft das Geraet seither gestartet ist
+        bool ohne_ra = false;       // Befehlszeile einer Firmware ohne unseren Patch antwortet
         long ssfirm_bytes = 0;      // Größe der geladenen Saturn-Firmware
         std::string spiel_abschnitt;  // Abschnitt aus saroocfg.txt, den das Gerät zog
+        bool vorbereitet = false;   // Hook-Satz liegt auf der Karte, wirkt ab dem naechsten Spielstart
         int hook_paare = -1;        // M_-Paare aus dem Hook-Satz, -1 = unbekannt
     } firmware;
 
@@ -105,6 +105,7 @@ struct State {
     // Disc-Kopf, die das laufende Spiel selbst gemeldet hat.
     std::string spiel_md5;
     bool ra_kennt_abzug = false;
+    std::string praesenz;         // Rich Presence: was gerade im Spiel geschieht
 
     // --- Einrichtung ---
     std::string rom_ordner;

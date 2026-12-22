@@ -1,4 +1,6 @@
 ﻿#include "connection.h"
+#include "core/firmware.h"
+#include "core/saroo_shell.h"
 
 #include <windows.h>
 
@@ -80,6 +82,7 @@ public:
         for (char c : roh) {
             if (c == '\r') continue;
             if (c == '\n') {
+                rest_ = core::OhnePrompt(rest_);
                 if (!rest_.empty()) Zeile("SAROO", rest_);
                 rest_.clear();
                 continue;
@@ -163,10 +166,67 @@ void Connection::HookSenden(const std::string& kennung, const std::string& inhal
     if (!laeuft_.load()) return;
     std::lock_guard<std::mutex> g(sperre_);
     if (hook_auftrag_) return;              // einer nach dem anderen
+    hook_serie_ = false;
     hook_kennung_ = kennung;
     hook_inhalt_ = inhalt;
     hook_auftrag_ = true;
     hook_sendet_ = true;
+}
+
+void Connection::HookSerie(const std::string& kennung, const std::string& inhalt) {
+    if (!laeuft_.load()) return;
+    std::lock_guard<std::mutex> g(sperre_);
+    hook_kennung_ = kennung;
+    hook_inhalt_ = inhalt;
+    hook_auftrag_ = true;
+    hook_sendet_ = true;
+    hook_serie_ = true;
+}
+
+bool Connection::BibliothekStarten() {
+    if (!laeuft_.load() || bib_auftrag_.load() || datei_sendet_.load()) return false;
+    bib_ergebnis_ = 0;
+    bib_gelesen_ = 0;
+    bib_gesamt_ = 0;
+    bib_abbruch_ = false;
+    bib_auftrag_ = true;
+    return true;
+}
+
+std::vector<core::ShellSpiel> Connection::BibliothekAbholen(std::vector<std::string>* unlesbar, std::string* fehler) {
+    std::lock_guard<std::mutex> g(sperre_);
+    std::vector<core::ShellSpiel> aus;
+    aus.swap(bib_spiele_);
+    *unlesbar = bib_unlesbar_;
+    *fehler = bib_fehler_;
+    return aus;
+}
+
+void Connection::BibliothekSchritt(core::SerialPort& port) {
+    if (!bib_auftrag_.load()) return;
+    core::ShellLeitung l;
+    l.lesen = [&](uint8_t* p, int n, int ms) { return port.Lesen(p, n, ms); };
+    l.schreiben = [&](const uint8_t* p, int n) { return port.Schreiben(p, n); };
+    l.warten = [](int ms) { ::Sleep((DWORD)ms); };
+    // Kein harter Abbruch: Der Disc-Thread der SAROO muss wieder anlaufen.
+    l.abbruch = [&] { return abbruch_.load(); };
+    std::vector<core::ShellSpiel> spiele;
+    std::vector<std::string> unlesbar;
+    std::string fehler;
+    const bool ok = core::ShellBibliothek(l, &spiele, &unlesbar, [&](int i, int n) {
+        bib_gelesen_ = i;
+        bib_gesamt_ = n;
+        return !bib_abbruch_.load();
+    }, &fehler);
+    info_sperre_ = true;
+    lage_geraten_ = false;
+    kopf_.Zuruecksetzen();
+    std::lock_guard<std::mutex> g(sperre_);
+    bib_spiele_.swap(spiele);
+    bib_unlesbar_ = unlesbar;
+    bib_fehler_ = fehler;
+    bib_ergebnis_ = ok ? 1 : -1;
+    bib_auftrag_ = false;
 }
 
 void Connection::StandAuftrag(uint8_t vorgang, uint8_t slot) {
@@ -353,6 +413,7 @@ bool Connection::ProtokollAktiv() {
 // daraus Titel, Kennung, Gebiet und RA-Pruefsumme -- eine halbe Pruefsumme
 // waere eine falsche.
 void Connection::GameInfoTeil(int offset, const std::vector<uint8_t>& daten) {
+    if (info_sperre_) return;
     if (!kopf_.Fuettern(offset, daten)) return;
     if (!kopf_.Vollstaendig()) return;
 
@@ -421,7 +482,11 @@ void Connection::Schleife(std::string anschluss, int baud) {
     // wiederholte Byte-Zahl wuerde das Protokoll nur fuellen.
     bool gemeldet_stumm = false;
     bool gemeldet_saroo = false;
+    bool gemeldet_erkannt = false;
     bool gemeldet_fremd = false;
+    bool gemeldet_echo = false;
+    bool saroo_gehoert = false;
+    std::string echo_rest;
 
     {
         std::lock_guard<std::mutex> g(sperre_);
@@ -438,6 +503,14 @@ void Connection::Schleife(std::string anschluss, int baud) {
     kopf_.Zuruecksetzen();
     { std::lock_guard<std::mutex> g(sperre_); watch_frames_ = 0; }
 
+    core::EmpfangsWaechter waechter(::GetTickCount());
+    core::Lebenszeichen puls(::GetTickCount());
+    bool konsole_aus = false;
+    bool puls_beantwortet = false, puls_gefragt = false;
+    int erkennen_versuche = 0;
+    lage_geraten_ = false;
+    port.gesperrt = true;
+
     while (!abbruch_.load()) {
         // Waehrend eines Goldblitzes kuerzer warten, damit die Stufen im Takt
         // rausgehen, auch wenn gerade keine Frames kommen.
@@ -447,12 +520,30 @@ void Connection::Schleife(std::string anschluss, int baud) {
             break;
         }
         if (n > 0) {
+            waechter.Gelesen(puffer, (size_t)n);
+            puls.Gelesen(::GetTickCount());
+            if (n >= 4) konsole_aus = false;     // einzelne Bytes sind Stoerungen beim Schalten
+            if (puls_gefragt) puls_beantwortet = true;
+            puls_gefragt = false;
+        }
+        port.gesperrt = !waechter.DarfSenden(::GetTickCount());
+        if (n > 0) {
             {
                 std::lock_guard<std::mutex> g(sperre_);
                 rohbytes_ += n;
             }
-            if (parser.frames_ok == 0 && roh_anfang.size() < 200)
+            // Immer die letzten Zeichen ansehen, nicht nur die ersten: Reste
+            // beim Oeffnen duerfen eine spaeter lesbare SAROO nicht verdecken.
+            if (parser.frames_ok == 0) {
                 roh_anfang += Lesbar(puffer, n);
+                if (SarooKlartext(roh_anfang)) saroo_gehoert = true;
+                if (roh_anfang.size() > 400) roh_anfang.erase(0, roh_anfang.size() - 200);
+            }
+            if (core::ShellEcho(&echo_rest, puffer, (size_t)n)) {
+                std::lock_guard<std::mutex> g(sperre_);
+                firmware_.ohne_ra = true;
+                firmware_.ra_patch = false;
+            }
 
             const std::vector<core::Frame> neue_frames = parser.Fuettern(puffer, (size_t)n);
             if (!parser.klartext.empty()) {
@@ -480,6 +571,8 @@ void Connection::Schleife(std::string anschluss, int baud) {
                              "abgerissen, das ist kein Fehler."));
                     continue;
                 }
+                // Zurueckgeschriebener eigener Rahmen, siehe ShellEcho.
+                if (probe.find("A5 5A 7B") != std::string::npos) continue;
                 if (crc_gemeldet_ >= 20) continue;
                 ++crc_gemeldet_;
                 Melden(T("CRC-Fehler, Rohbytes: ") + probe, app::Rang::Warnung);
@@ -506,12 +599,14 @@ void Connection::Schleife(std::string anschluss, int baud) {
                         hook_auftrag_ = false;
                         hook_sendet_ = false;
                         if (status == 0) {
+                            // Laeuft der Hook schon, ist kein zweiter Start noetig.
+                            if (!daten_ && !hook_serie_) firmware_.vorbereitet = true;
                             // Der Satz wirkt SOFORT beim nächsten Start dieses
                             // Spiels, nicht erst beim übernächsten: Die
                             // Firmware schreibt ihn beim Laden auf die Karte
                             // und liest ihn im selben Durchgang wieder ein,
                             // bevor sie das Spiel patcht.
-                            ausgabe_.push_back(
+                            if (!hook_serie_ && firmware_.hook_paare <= 0) ausgabe_.push_back(
                                 {T("SAROO hat den Hook-Satz angenommen. Er kommt auf "
                                    "die Karte und ist ab dem nächsten Start dieses "
                                    "Spiels aktiv."), app::Rang::Gut});
@@ -521,7 +616,9 @@ void Connection::Schleife(std::string anschluss, int baud) {
                               : status == 2 ? T("Längen stimmen nicht überein")
                               : status == 3 ? T("Prüfsumme stimmt nicht")
                                             : T("unbekannter Grund");
-                            ausgabe_.push_back(
+                            ++hook_abgelehnt_;
+                            g_aufzeichnung.Zeile("WERKZEUG", "Hook-Satz abgelehnt, Status " + std::to_string((int)status));
+                            if (!hook_serie_) ausgabe_.push_back(
                                 {std::string(T("SAROO hat den Hook-Satz abgelehnt: ")) +
                                  grund + ".", app::Rang::Warnung});
                         }
@@ -615,6 +712,10 @@ void Connection::Schleife(std::string anschluss, int baud) {
                     int off = 0;
                     std::vector<uint8_t> d;
                     if (f.LiesGameInfo(&off, &d)) GameInfoTeil(off, d);
+                    if (lage_geraten_) {
+                        std::lock_guard<std::mutex> g(sperre_);
+                        firmware_.lage = app::State::Firmware::Lage::Spiel;
+                    }
                     continue;
                 }
                 if (!f.IstWatchReport()) continue;
@@ -633,8 +734,7 @@ void Connection::Schleife(std::string anschluss, int baud) {
                 //
                 // Zusammengesetzt wird nach FRAME_COUNT. Wechselt er, ist die
                 // vorige Gruppe vollstaendig. Schickt die Firmware denselben
-                // Schnappschuss erneut (Drosselbetrieb, siehe
-                // RA_STALE_PING_POLLS), faengt sie wieder beim ersten Eintrag
+                // Schnappschuss erneut, faengt sie wieder beim ersten Eintrag
                 // an -- daran wird der Neustart erkannt.
                 const bool neuer_zaehler = !sammel_bekannt_ || zaehler != sammel_zaehler_;
                 const bool wiederholung =
@@ -691,7 +791,7 @@ void Connection::Schleife(std::string anschluss, int baud) {
                         std::snprintf(t, sizeof(t),
                             T("Hook-Satz an die SAROO gesendet: %d Bytes in %d Teilen."),
                             (int)inhalt.size(), (int)rahmen.size());
-                        ausgabe_.push_back({t, app::Rang::Normal});
+                        if (!hook_serie_) ausgabe_.push_back({t, app::Rang::Normal});
                     }
                 }
             }
@@ -706,6 +806,71 @@ void Connection::Schleife(std::string anschluss, int baud) {
                 (uhr_zuletzt == 0 || jetzt_uhr - uhr_zuletzt >= 10000)) {
                 const std::vector<uint8_t> r = core::BaueUhrJetzt();
                 if (port.Schreiben(r.data(), (int)r.size())) uhr_zuletzt = jetzt_uhr | 1u;
+            }
+        }
+
+        // Lebenszeichen, nur im Menue und nur bei stiller Leitung: Im Spiel
+        // meldet sich die Firmware selbst.
+        {
+            bool ruhig = false, unbekannt = false;
+            {
+                std::lock_guard<std::mutex> g(sperre_);
+                ruhig = watch_frames_ == 0 && !hook_auftrag_ && !datei_sendet_ &&
+                        firmware_.lage != app::State::Firmware::Lage::Spiel;
+                unbekannt = !firmware_.ra_patch && !firmware_.ohne_ra;
+            }
+            if (ruhig && !core::g_nur_zuhoeren && !port.gesperrt) {
+                const unsigned long t0 = ::GetTickCount();
+                if (puls_beantwortet && unbekannt && erkennen_versuche < 3) {
+                    ++erkennen_versuche;
+                    core::ShellLeitung l;
+                    l.lesen = [&](uint8_t* p, int anzahl, int ms) { return port.Lesen(p, anzahl, ms); };
+                    l.schreiben = [&](const uint8_t* p, int anzahl) { return port.Schreiben(p, anzahl); };
+                    l.warten = [](int ms) { ::Sleep((DWORD)ms); };
+                    l.abbruch = [&] { return abbruch_.load(); };
+                    const core::ShellFirmware art = core::ShellErkennen(l);
+                    puls.Gelesen(::GetTickCount());
+                    std::lock_guard<std::mutex> g(sperre_);
+                    if (art == core::ShellFirmware::RawTurn) {
+                        firmware_.ra_patch = true;
+                        firmware_.ra_bau = core::kFwBau;
+                        // Nach einem Spielstart wiederholt die Firmware dessen
+                        // Disc-Kopf. Ohne ihn steht die Saturn im Menue.
+                        if (firmware_.lage == app::State::Firmware::Lage::Unbekannt) {
+                            lage_geraten_ = true;
+                            firmware_.lage = parser.frames_ok > 0 ? app::State::Firmware::Lage::Spiel
+                                                                  : app::State::Firmware::Lage::Menue;
+                        }
+                        saroo_gehoert = true;
+                    } else if (art == core::ShellFirmware::Offiziell) {
+                        firmware_.ohne_ra = true;
+                    }
+                    g_aufzeichnung.Zeile("WERKZEUG", std::string("Firmware abgefragt: ") +
+                        (art == core::ShellFirmware::RawTurn ? "RAW-TURN" : art == core::ShellFirmware::Offiziell
+                             ? "offizielle v0.9" : art == core::ShellFirmware::Andere ? "andere" : "keine Antwort"));
+                } else if (!konsole_aus && puls.Weg(t0)) {
+                    konsole_aus = true;
+                    puls_beantwortet = false;
+                    erkennen_versuche = 0;
+                    saroo_gehoert = gemeldet_saroo = gemeldet_erkannt = gemeldet_echo = false;
+                    lage_geraten_ = false;
+                    roh_anfang.clear();
+                    echo_rest.clear();
+                    std::lock_guard<std::mutex> g(sperre_);
+                    if (firmware_.ra_patch || firmware_.ohne_ra)
+                        g_aufzeichnung.Zeile("WERKZEUG", "Keine Antwort mehr, Saturn ist aus.");
+                    firmware_.ra_patch = false;
+                    firmware_.ohne_ra = false;
+                    firmware_.ra_bau.clear();
+                    firmware_.stm32_bau.clear();
+                    firmware_.ssfirm_bytes = 0;
+                    firmware_.lage = app::State::Firmware::Lage::Unbekannt;
+                    geraet_ = app::State::Geraet::PortOffen;
+                    hinweis_ = TK("Anschluss offen, warte auf das Gerät.");
+                } else if (puls.Fragen(t0)) {
+                    const uint8_t cr = 0x0D;
+                    if (port.Schreiben(&cr, 1)) { puls.Gefragt(t0); puls_gefragt = true; }
+                }
             }
         }
 
@@ -737,6 +902,11 @@ void Connection::Schleife(std::string anschluss, int baud) {
         // ueber viele Durchlaeufe, weil nach jedem Block die Quittung des
         // Geraets abgewartet wird.
         DateiSchritt(port);
+        BibliothekSchritt(port);
+        if (!ShellSchritt(port)) {
+            waechter.Festhalten();
+            port.gesperrt = true;
+        }
 
         // Goldblitz. Hier im Lese-Thread wie der Hook-Satz, damit kein zweiter
         // Schreiber zwischen die Frames geraet. Liegt der Thread hinter dem
@@ -810,46 +980,63 @@ void Connection::Schleife(std::string anschluss, int baud) {
         // auch ohne jeden Hook Frames an. Wer hier alle zaehlt, haelt ein
         // erkanntes Spiel faelschlich fuer einen laufenden Hook.
         long watch_frames = 0;
-        { std::lock_guard<std::mutex> g(sperre_); watch_frames = watch_frames_; }
+        bool nie_gehoert = false;
+        { std::lock_guard<std::mutex> g(sperre_); watch_frames = watch_frames_; nie_gehoert = rohbytes_ == 0; }
 
-        if (watch_frames == 0) {
-            const bool saroo = SarooKlartext(roh_anfang) || parser.frames_ok > 0;
+        if (watch_frames == 0 && (!konsole_aus || nie_gehoert)) {
+            const bool saroo = saroo_gehoert || parser.frames_ok > 0;
+            bool echo = false;
             long bytes = 0;
             bool erkannt = false;
-            { std::lock_guard<std::mutex> g(sperre_); bytes = rohbytes_; erkannt = !kennung_.empty(); }
+            {
+                std::lock_guard<std::mutex> g(sperre_);
+                bytes = rohbytes_;
+                erkannt = !kennung_.empty();
+                echo = firmware_.ohne_ra;    // gilt bis zum naechsten Start des Geraets
+                if (!echo) gemeldet_echo = false;
+            }
 
-            if (saroo && !gemeldet_saroo && jetzt - begonnen >= 4000) {
+            if (echo) {
+                if (!gemeldet_echo) {
+                    gemeldet_echo = true;
+                    std::lock_guard<std::mutex> g(sperre_);
+                    geraet_ = app::State::Geraet::SarooErkannt;
+                    hinweis_ = TK("Die SAROO antwortet, die Verkabelung stimmt. Es läuft aber "
+                                  "nicht die Firmware von RAW-TURN. Steckt die SD-Karte richtig, "
+                                  "und ist die Firmware eingerichtet? Der Einrichtungsassistent hilft dabei.");
+                    ausgabe_.push_back({T(hinweis_.c_str()), app::Rang::Warnung});
+                }
+            } else if (saroo && (!gemeldet_saroo || (erkannt && !gemeldet_erkannt)) &&
+                       jetzt - begonnen >= 4000) {
                 gemeldet_saroo = true;
+                gemeldet_erkannt = erkannt;
                 std::lock_guard<std::mutex> g(sperre_);
                 geraet_ = app::State::Geraet::SarooErkannt;
                 probe_ = roh_anfang.substr(0, 120);
-                hinweis_ = erkannt
-                    ? TK("SAROO meldet sich und das Spiel ist erkannt, aber es kommen "
-                         "keine Watch-Werte: für dieses Spiel ist kein Hook aktiv. "
-                         "Entweder hat es kein Achievement-Set, oder das Spiel wurde "
-                         "seit dem Einrichten nicht neu gestartet — die M_-Zeilen "
-                         "wirken erst beim nächsten Spielstart.")
-                    : TK("SAROO erkannt, sie meldet sich. Es kommen aber keine "
-                         "Watch-Werte: für das laufende Spiel ist kein Hook "
-                         "installiert. Dafür unter „Firmware und Spiele“ den "
-                         "ROM-Ordner einrichten.");
+                hinweis_ = erkannt && firmware_.hook_paare > 0
+                    ? TK("Spiel erkannt und schon vorbereitet. Die Achievements zählen gleich.")
+                    : erkannt
+                    ? TK("Spiel erkannt. Hat es Achievements, bereitet RAW-TURN es jetzt "
+                         "vor. Sie zählen ab dem nächsten Start des Spiels.")
+                    : TK("SAROO gefunden. Starte jetzt ein Spiel.");
                 // hinweis_ bleibt ein deutscher Schluessel (uebersetzt wird bei
                 // der Anzeige), die Protokollzeile wird gleich uebersetzt.
-                ausgabe_.push_back({T(hinweis_.c_str()), app::Rang::Warnung});
+                ausgabe_.push_back({T(hinweis_.c_str()), app::Rang::Normal});
             } else if (!saroo && bytes > 0 && !gemeldet_fremd &&
                        jetzt - begonnen >= 6000) {
                 gemeldet_fremd = true;
                 std::lock_guard<std::mutex> g(sperre_);
                 geraet_ = app::State::Geraet::PortOffen;
                 probe_ = roh_anfang.substr(0, 120);
-                hinweis_ = TK("Es kommen Daten an, aber sie sehen nicht nach SAROO aus. "
-                              "Stimmt der Anschluss und die Rate 1000000?");
+                hinweis_ = TK("Es kommen Daten an, aber noch kein Spiel. Starte ein Spiel "
+                              "auf der SAROO. Bleibt es dabei, prüfe Anschluss und "
+                              "Verkabelung.");
                 // hinweis_ bleibt ein deutscher Schluessel (uebersetzt wird bei
                 // der Anzeige), die Protokollzeile wird gleich uebersetzt.
                 ausgabe_.push_back({T(hinweis_.c_str()), app::Rang::Warnung});
             } else if (bytes == 0 && !gemeldet_stumm && jetzt - begonnen >= 12000) {
-                // Erst nach 12 Sekunden meckern. Die SAROO redet nur bei
-                // Plattenzugriffen; in einem Menue kann sie lange still sein.
+                // Erst nach 12 Sekunden melden: Die SAROO redet nur bei
+                // Plattenzugriffen, in einem Menue kann sie lange still sein.
                 gemeldet_stumm = true;
                 std::lock_guard<std::mutex> g(sperre_);
                 geraet_ = app::State::Geraet::Stumm;
@@ -879,6 +1066,7 @@ void Connection::Schleife(std::string anschluss, int baud) {
 
     port.Schliessen();
     laeuft_ = false;
+    if (bib_auftrag_.exchange(false)) bib_ergebnis_ = -1;
     if (!getrennt_gemeldet_) {
         getrennt_gemeldet_ = true;
         Melden(T("Verbindung getrennt."));
@@ -1073,6 +1261,7 @@ void Connection::KlartextStrom(const std::string& roh) {
     for (char c : roh) {
         if (c == '\r') continue;
         if (c == '\n') {
+            klartext_rest_ = core::OhnePrompt(klartext_rest_);
             if (!klartext_rest_.empty()) KlartextZeile(klartext_rest_);
             klartext_rest_.clear();
             continue;
@@ -1103,11 +1292,17 @@ void Connection::KlartextZeile(const std::string& zeile) {
         {
             std::lock_guard<std::mutex> g(sperre_);
             firmware_.stm32_bau = start;
+            ++firmware_.starts;
+            firmware_.lage = app::State::Firmware::Lage::Unbekannt;
+            lage_geraten_ = false;
+            info_sperre_ = false;
             // Neustart des Geraets: Alles andere gilt nicht mehr.
             firmware_.ra_patch = false;
+            firmware_.ohne_ra = false;
             firmware_.ra_bau.clear();
             firmware_.ssfirm_bytes = 0;
             firmware_.hook_paare = -1;
+            firmware_.vorbereitet = false;
             firmware_.spiel_abschnitt.clear();
         }
         g_aufzeichnung.Zeile("FIRMWARE", "STM32-App gestartet, gebaut " + start);
@@ -1117,10 +1312,12 @@ void Connection::KlartextZeile(const std::string& zeile) {
     // "ra: hook 22 pairs, mcu Sep 18 2026" -- nur unser Patch schreibt das.
     // Die Zeile beweist zugleich, dass die gepatchte mcuapp.bin laeuft.
     if (zeile.compare(0, 4, "ra: ") == 0) {
+        if (zeile.compare(0, 14, "ra: hook saved") == 0) ++hook_gespeichert_;
         std::string neu_bau;
         {
             std::lock_guard<std::mutex> g(sperre_);
             firmware_.ra_patch = true;
+            firmware_.ohne_ra = false;
             // Zwei Quellen: "ra: mcuapp <Datum> <Zeit>" beim Einschalten und
             // "ra: hook N pairs, mcu <Datum>" beim Spielstart. Die erste ist
             // genauer, weil sie die Uhrzeit mitbringt.
@@ -1156,6 +1353,12 @@ void Connection::KlartextZeile(const std::string& zeile) {
         return;
     }
 
+    if (zeile.find("Total discs: ") != std::string::npos) {
+        std::lock_guard<std::mutex> g(sperre_);
+        firmware_.lage = app::State::Firmware::Lage::Menue;
+        lage_geraten_ = false;
+    }
+
     // "Load config [/SAROO/saroocfg.txt] for [T-11304H  V3.08 ]"
     if (zeile.find("Load config") != std::string::npos) {
         const size_t a = zeile.find("for [");
@@ -1164,6 +1367,12 @@ void Connection::KlartextZeile(const std::string& zeile) {
         if (b != std::string::npos) {
             std::lock_guard<std::mutex> g(sperre_);
             firmware_.spiel_abschnitt = zeile.substr(a + 5, b - a - 5);
+            if (firmware_.spiel_abschnitt != "Global") {
+                info_sperre_ = false;
+                lage_geraten_ = false;
+                firmware_.lage = app::State::Firmware::Lage::Spiel;
+            }
+            firmware_.vorbereitet = false;    // Spiel startet, der Satz wird jetzt gelesen
         }
     }
 }
@@ -1220,9 +1429,68 @@ bool Connection::DateiSenden(const std::string& quelle, const std::string& zielp
     datei_auftrag_ = true;
     datei_abbruch_ = false;
     datei_prozent_ = 0;
+    datei_ergebnis_ = 0;
     datei_sendet_ = true;
     return true;
 }
+
+static bool DateiLesen(const std::string& pfad, std::vector<uint8_t>* aus) {
+    FILE* f = std::fopen(pfad.c_str(), "rb");
+    if (!f) return false;
+    uint8_t puffer[4096];
+    for (size_t n; (n = std::fread(puffer, 1, sizeof(puffer), f)) > 0;)
+        aus->insert(aus->end(), puffer, puffer + n);
+    std::fclose(f);
+    return !aus->empty();
+}
+
+bool Connection::ShellAufspielen(const std::string& ssfirm, const std::string& mcuapp,
+                                 std::string* fehler) {
+    if (!laeuft_.load()) { *fehler = T("Keine Verbindung zum Gerät."); return false; }
+    if (datei_sendet_.load()) { *fehler = T("Es läuft schon eine Übertragung."); return false; }
+    std::vector<uint8_t> s, m;
+    if (!DateiLesen(ssfirm, &s) || !DateiLesen(mcuapp, &m)) {
+        *fehler = std::string(T("Datei lässt sich nicht öffnen: ")) + (s.empty() ? ssfirm : mcuapp);
+        return false;
+    }
+    std::lock_guard<std::mutex> g(sperre_);
+    shell_ssfirm_.swap(s);
+    shell_mcuapp_.swap(m);
+    shell_auftrag_ = true;
+    datei_prozent_ = 0;
+    datei_ergebnis_ = 0;
+    datei_sendet_ = true;
+    return true;
+}
+
+bool Connection::ShellSchritt(core::SerialPort& port) {
+    std::vector<uint8_t> s, m;
+    {
+        std::lock_guard<std::mutex> g(sperre_);
+        if (!shell_auftrag_) return true;
+        shell_auftrag_ = false;
+        s.swap(shell_ssfirm_);
+        m.swap(shell_mcuapp_);
+    }
+    port.gesperrt = false;
+    core::ShellLeitung l;
+    l.lesen = [&](uint8_t* p, int n, int ms) { return port.Lesen(p, n, ms); };
+    l.schreiben = [&](const uint8_t* p, int n) { return port.Schreiben(p, n); };
+    l.warten = [](int ms) { ::Sleep((DWORD)ms); };
+    l.abbruch = [&] { return abbruch_.load(); };
+    l.fortschritt = [&](int p) { datei_prozent_ = p; };
+    std::string fehler;
+    const bool ok = core::ShellAufspielen(l, s, m, &fehler);
+    std::lock_guard<std::mutex> g(sperre_);
+    ausgabe_.push_back({ok ? std::string(T("Firmware übertragen. Saturn jetzt einmal aus- und wieder einschalten.")) : fehler,
+                        ok ? app::Rang::Gut : app::Rang::Warnung});
+    shell_meldung_ = ok ? std::string() : fehler;
+    datei_ergebnis_ = ok ? 1 : -1;
+    datei_sendet_ = false;
+    return ok;
+}
+
+void Connection::Notiz(const std::string& text) { g_aufzeichnung.Zeile("WERKZEUG", text); }
 
 void Connection::DateiAbbrechen() { datei_abbruch_ = true; }
 
@@ -1234,6 +1502,7 @@ void Connection::DateiEnde(bool gut, const std::string& text) {
     std::lock_guard<std::mutex> g(sperre_);
     datei_auftrag_ = false;
     datei_inhalt_.clear();
+    datei_ergebnis_ = gut ? 1 : -1;
     datei_sendet_ = false;
     ausgabe_.push_back({text, gut ? app::Rang::Gut : app::Rang::Warnung});
 }

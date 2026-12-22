@@ -85,9 +85,21 @@ bool PruefeAntwort(const rc_api_response_t& r, int rc, std::string* fehler) {
 
 bool RaClient::Anmelden(const std::string& benutzer, const std::string& passwort,
                         std::string* fehler) {
+    return AnmeldungAbsetzen(benutzer, passwort.c_str(), nullptr, fehler, nullptr);
+}
+
+bool RaClient::AnmeldenMitToken(const std::string& benutzer, const std::string& token,
+                                std::string* fehler, bool* ungueltig) {
+    return AnmeldungAbsetzen(benutzer, nullptr, token.c_str(), fehler, ungueltig);
+}
+
+bool RaClient::AnmeldungAbsetzen(const std::string& benutzer, const char* passwort,
+                                 const char* token, std::string* fehler, bool* ungueltig) {
+    if (ungueltig) *ungueltig = false;
     rc_api_login_request_t anfrage = {};
     anfrage.username = benutzer.c_str();
-    anfrage.password = passwort.c_str();
+    anfrage.password = passwort;
+    anfrage.api_token = token;
 
     rc_api_request_t r = {};
     int rc = rc_api_init_login_request(&r, &anfrage);
@@ -102,11 +114,17 @@ bool RaClient::Anmelden(const std::string& benutzer, const std::string& passwort
     rc_api_login_response_t antwort = {};
     const rc_api_server_response_t serverantwort = Verpacken(koerper, status);
     rc = rc_api_process_login_server_response(&antwort, &serverantwort);
+    if (ungueltig)
+        *ungueltig = status == 401 || rc == RC_INVALID_CREDENTIALS ||
+                     rc == RC_EXPIRED_TOKEN || rc == RC_ACCESS_DENIED;
     if (!PruefeAntwort(antwort.response, rc, fehler)) {
         rc_api_destroy_login_response(&antwort);
         return false;
     }
     benutzer_ = antwort.username ? antwort.username : benutzer;
+    punkte_ = std::make_shared<Punkte>();
+    punkte_->hardcore = (int)antwort.score;
+    punkte_->softcore = (int)antwort.score_softcore;
     token_ = antwort.api_token ? antwort.api_token : "";
     rc_api_destroy_login_response(&antwort);
 
@@ -177,6 +195,7 @@ bool RaClient::SpielLaden(uint32_t spielkennung, const std::string& hash,
     aus->id = antwort.id;
     aus->titel = antwort.title ? antwort.title : "";
     aus->hash = hash;
+    aus->praesenz = antwort.rich_presence_script ? antwort.rich_presence_script : "";
     aus->achievements.clear();
     aus->geliefert = (int)antwort.num_achievements;
     aus->inoffiziell = 0;
@@ -190,6 +209,7 @@ bool RaClient::SpielLaden(uint32_t spielkennung, const std::string& hash,
         e.definition = a.definition ? a.definition : "";
         e.badge = a.badge_name ? a.badge_name : "";
         e.punkte = (int)a.points;
+        e.art = (int)a.type;
         aus->achievements.push_back(std::move(e));
     }
     rc_api_destroy_fetch_game_data_response(&antwort);
@@ -223,9 +243,7 @@ bool RaClient::SitzungStarten(RaSpiel* spiel, bool hardcore, std::string* fehler
     }
 
     // Nur Eintraege uebernehmen, die es im geladenen Satz auch gibt. Die
-    // Sitzungsantwort enthaelt auch zurueckgezogene und fremde Kennungen --
-    // genau daran lag der Fehler "17 Achievements, 1 bereits freigeschaltet",
-    // waehrend alle Zeilen auf gesperrt standen.
+    // Sitzungsantwort enthaelt auch zurueckgezogene und fremde Kennungen.
     const rc_api_unlock_entry_t* liste =
         hardcore ? antwort.hardcore_unlocks : antwort.unlocks;
     const uint32_t anzahl =
@@ -239,8 +257,11 @@ bool RaClient::SitzungStarten(RaSpiel* spiel, bool hardcore, std::string* fehler
 }
 
 bool RaClient::Freischalten(uint32_t achievement_id, const std::string& hash,
-                            bool hardcore, std::string* fehler) {
+                            bool hardcore, std::string* fehler, uint32_t sekunden_her,
+                            bool* abgelehnt) {
+    if (abgelehnt) *abgelehnt = false;
     rc_api_award_achievement_request_t anfrage = {};
+    anfrage.seconds_since_unlock = sekunden_her;
     anfrage.username = benutzer_.c_str();
     anfrage.api_token = token_.c_str();
     anfrage.achievement_id = achievement_id;
@@ -261,17 +282,27 @@ bool RaClient::Freischalten(uint32_t achievement_id, const std::string& hash,
     const rc_api_server_response_t serverantwort = Verpacken(koerper, status);
     rc = rc_api_process_award_achievement_server_response(&antwort, &serverantwort);
     const bool gut = PruefeAntwort(antwort.response, rc, fehler);
+    if (gut && (antwort.new_player_score > 0 || antwort.new_player_score_softcore > 0)) {
+        punkte_->hardcore = (int)antwort.new_player_score;
+        punkte_->softcore = (int)antwort.new_player_score_softcore;
+    }
+    // Abgelaufene Anmeldung (401/403), Anfragelimit und Serverfehler gelten
+    // nicht als Ablehnung der Freischaltung.
+    if (abgelehnt) *abgelehnt = !gut && rc == RC_OK && status < 500 && status != 401 && status != 403 && status != 429;
     rc_api_destroy_award_achievement_response(&antwort);
     return gut;
 }
 
-bool RaClient::Ping(uint32_t spielkennung, const std::string& hash, bool hardcore) {
+bool RaClient::Ping(uint32_t spielkennung, const std::string& hash, bool hardcore,
+                    const std::string& praesenz) {
     rc_api_ping_request_t anfrage = {};
     anfrage.username = benutzer_.c_str();
     anfrage.api_token = token_.c_str();
     anfrage.game_id = spielkennung;
     if (!hash.empty()) anfrage.game_hash = hash.c_str();
     anfrage.hardcore = hardcore ? 1 : 0;
+
+    if (!praesenz.empty()) anfrage.rich_presence = praesenz.c_str();
 
     rc_api_request_t r = {};
     if (rc_api_init_ping_request(&r, &anfrage) != RC_OK) return false;

@@ -27,27 +27,13 @@ std::vector<std::string> WatchZeilen(const std::vector<uint32_t>& adressen,
                                      uint32_t basis, std::string* fehler) {
     const int n = (int)adressen.size();
     if (n > kFirmwareMaxEintraege) {
-        if (fehler) {
-            char t[220];
-            std::snprintf(t, sizeof(t),
-                T("%d Watch-Adressen, aber ra_mailbox.c akzeptiert nur %d. Dort zuerst "
-                  "erhöhen und den Patch neu bauen, sonst schneidet die Firmware "
-                  "überzählige Einträge ohne Fehlermeldung ab."),
-                n, kFirmwareMaxEintraege);
-            *fehler = t;
-        }
+        if (fehler) *fehler = T("Das Achievement-Set ist zu groß für RAW-TURN. Das Spiel läuft normal, aber ohne Achievements.");
         return {};
     }
-    // Grenze ist die Spielkennung bei +0xFF0, nicht mehr der Hook-Code.
+    // Grenze ist die Spielkennung bei +0xFF0.
     const int platz = (kKennungOffset - kEintraegeOffset) / kEintragBreite;
     if (n > platz) {
-        if (fehler) {
-            char t[200];
-            std::snprintf(t, sizeof(t),
-                T("%d Watch-Adressen brauchen mehr Platz als bis zum Hook-Code bei "
-                  "+0x%x verfügbar ist (höchstens %d)."), n, kKennungOffset, platz);
-            *fehler = t;
-        }
+        if (fehler) *fehler = T("Das Achievement-Set ist zu groß für RAW-TURN. Das Spiel läuft normal, aber ohne Achievements.");
         return {};
     }
 
@@ -56,9 +42,8 @@ std::vector<std::string> WatchZeilen(const std::vector<uint32_t>& adressen,
     for (int i = 0; i < n; ++i) {
         const uint32_t off = (uint32_t)(kEintraegeOffset + i * kEintragBreite);
         // Nur die Adresse, eine Zeile je Eintrag. SIZE liest niemand, VALUE
-        // setzt die Saturn-Firmware beim Spielstart selbst auf null
-        // (ra_watch_laden). So passen mehr Eintraege in den
-        // Konfigurationspuffer der SAROO.
+        // setzt die Saturn-Firmware beim Spielstart selbst auf null. So
+        // passen mehr Eintraege in den Konfigurationspuffer der SAROO.
         aus.push_back(Zeile(basis + off, adressen[(size_t)i]));
     }
     return aus;

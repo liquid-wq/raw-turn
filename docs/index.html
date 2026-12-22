@@ -221,19 +221,19 @@ footer a:hover{border-color:var(--blue)}
 
     <div class="diagram">
       <p class="diagram__title">live signal path &mdash; one turn, one frame</p>
-      <svg viewBox="0 0 720 300" role="img" aria-label="An orbit around the Saturn: every frame a signal travels from the vertical blank hook through the SAROO's SDRAM to its STM32, and from there over a serial line to the PC. Save states are written to the SD card on the same ring.">
+      <svg viewBox="0 0 720 300" role="img" aria-label="An orbit around the Saturn: every frame a signal travels from the game to the SAROO and from there to the PC. Save states are written to the SD card on the same ring.">
         <g transform="rotate(-7 330 150)">
           <!-- hintere Haelfte des Rings, liegt hinter dem Planeten -->
           <path class="wire" d="M110 150 A220 72 0 0 1 550 150"/>
         </g>
 
-        <!-- Planet: die Saturn, ihr Work RAM -->
+        <!-- Planet: die Saturn -->
         <circle cx="330" cy="150" r="50" fill="#05070b" stroke="#5cc8ff" stroke-width="1" opacity=".9"/>
         <path d="M288 134 Q330 128 372 134" class="wire" opacity=".7"/>
         <path d="M282 152 Q330 146 378 152" class="wire" opacity=".7"/>
         <path d="M288 170 Q330 164 372 170" class="wire" opacity=".7"/>
         <text class="node-label" x="330" y="147" text-anchor="middle" style="fill:#5cc8ff">SATURN</text>
-        <text class="node-label" x="330" y="161" text-anchor="middle">WORK RAM</text>
+        <text class="node-label" x="330" y="161" text-anchor="middle">REAL HARDWARE</text>
 
         <g transform="rotate(-7 330 150)">
           <!-- vordere Haelfte, liegt vor dem Planeten -->
@@ -257,12 +257,11 @@ footer a:hover{border-color:var(--blue)}
         </g>
 
         <!-- Beschriftungen, nicht mitgedreht -->
-        <text class="lane-label" x="100" y="172" text-anchor="end">V-BLANK HOOK</text>
+        <text class="lane-label" x="100" y="172" text-anchor="end">YOUR GAME</text>
         <text class="node-label" x="100" y="186" text-anchor="end">every frame</text>
-        <text class="lane-label" x="321" y="50" text-anchor="middle">SAROO SDRAM</text>
-        <text class="node-label" x="321" y="64" text-anchor="middle">every change, as a record</text>
-        <text class="lane-label" x="572" y="96">STM32</text>
-        <text class="node-label" x="572" y="84">SAROO</text>
+        <text class="lane-label" x="321" y="50" text-anchor="middle">SAROO</text>
+        <text class="node-label" x="321" y="64" text-anchor="middle">sees every change</text>
+        <text class="lane-label" x="572" y="96">TO YOUR PC</text>
         <text class="lane-label" x="339" y="250" text-anchor="middle">PAD CHECK</text>
         <text class="node-label" x="339" y="264" text-anchor="middle">L + R + DOWN saves a state to SD</text>
 
@@ -284,25 +283,21 @@ footer a:hover{border-color:var(--blue)}
     <h2>What it is</h2>
     <p class="body">
       RAW-TURN connects a physical Sega Saturn, a SAROO cartridge and RetroAchievements.
-      Achievements trigger from the actual console state, read from the Saturn's work RAM
-      while you play. <b>The game's disc image is never changed.</b>
+      Achievements trigger from what really happens on the console while you play. <b>The game's disc image is never changed.</b>
     </p>
   </section>
 
   <section id="how">
     <h2>How it works</h2>
     <p class="body">
-      The Saturn's work RAM is not reachable from the cartridge slot, so nothing can simply
-      listen in. Instead, a small addition to the SAROO firmware hooks in after the game's
-      own vertical blank routine. Once per frame it reads the addresses the achievement set
-      needs and hands every change to the SAROO, which passes it to your PC over a serial
-      line. <b>The PC evaluates the achievement conditions frame by frame.</b>
+      A small addition to the SAROO firmware reads the values an achievement set needs while
+      the game runs. The SAROO passes them on to your PC. <b>The PC evaluates the achievement conditions frame by frame.</b>
     </p>
 
     <div class="cards cards--2">
       <div class="card">
         <h3>Every frame, not now and then</h3>
-        <p>Every change of every watched address is recorded, frame by frame. A value that
+        <p>Every change that matters is recorded, frame by frame. A value that
         holds for a single frame is still seen, so achievements that hinge on a short moment
         unlock as they should.</p>
       </div>
@@ -313,11 +308,22 @@ footer a:hover{border-color:var(--blue)}
         select, no folder to point at.</p>
       </div>
       <div class="card">
-        <h3>One click on the SD card</h3>
-        <p>The program takes the official SAROO firmware v0.9 and applies its patches on
-        your PC, from your card or straight from the SAROO release page. It ships no SAROO
-        files itself. The FPGA stays the official one, so there is no firmware update to
-        run, and <b>Restore original</b> puts back what was there before.</p>
+        <h3>Set up over USB</h3>
+        <p>A setup wizard guides you through every step, and the SD card can stay in the
+        SAROO. The program takes the official SAROO firmware v0.9, applies its patches on
+        your PC and installs the result over USB. It ships no SAROO files itself, and you
+        can go back to the official firmware at any time.</p>
+      </div>
+      <div class="card">
+        <h3>Your whole library, prepared</h3>
+        <p>One click prepares every game on the SD card. After that, achievements count
+        from the first start of a game. Your games and saves are not changed.</p>
+      </div>
+      <div class="card">
+        <h3>Popups on your TV</h3>
+        <p>With an OSSC running the <a href="https://liquid-wq.github.io/raw-beam/" style="color:var(--blue)">RAW-BEAM</a>
+        firmware and a USB-Blaster, popups appear right in the picture. OK on the OSSC
+        remote opens the achievement list.</p>
       </div>
       <div class="card card--hot">
         <h3>Save states, no menu in the way</h3>
@@ -354,10 +360,11 @@ footer a:hover{border-color:var(--blue)}
   <section id="limits">
     <h2>Known limits</h2>
     <p class="body">
-      A save state restores work RAM and video memory, but not the sound processor and not
-      the state of the CD emulation. Loading works best within the same scene of a game.
-      The first time a game runs, the program prepares it; the achievements count from the
-      next start of that game on.
+      A save state restores the game and its picture, but not the sound and not the state of
+      the disc drive. Loading works best within the same scene of a game.
+      A game that has not been prepared is prepared when it first runs; its achievements
+      count from the next start on. A few very large achievement sets do not fit; those
+      games run normally without achievements.
     </p>
   </section>
 
@@ -378,8 +385,9 @@ footer a:hover{border-color:var(--blue)}
       <div class="card card--hot dl">
         <h3>RAW-TURN</h3>
         <p><b>Unpack, double-click, done.</b> A single executable, nothing to install.
-        Firmware patcher, automatic game detection, achievement list, unlock card with
-        badge, save states, live values, English and German.</p>
+        Setup wizard, automatic game detection, achievement list, unlock card with badge,
+        popups on your TV with RAW-BEAM, save states and updates from within the program.
+        In English, German, Spanish, Portuguese, French, Italian and Polish.</p>
         <a href="https://github.com/liquid-wq/raw-turn/releases">Latest release ›</a>
       </div>
     </div>
@@ -411,7 +419,7 @@ footer a:hover{border-color:var(--blue)}
       <a href="https://github.com/liquid-wq/raw-turn/blob/main/LICENSE">license</a>.
       RAW-TURN builds on the SAROO firmware by tpunix and is not affiliated with it.
     </p>
-    <p>There are counterparts for the Mega Drive and the NES too: <a href="https://liquid-wq.github.io/mega-raw/">MEGA-RAW</a> and <a href="https://liquid-wq.github.io/raw-nes/">RAW-NES</a>.</p>
+    <p>There are counterparts for other consoles too: <a href="https://liquid-wq.github.io/mega-raw/">MEGA-RAW</a> (Mega Drive), <a href="https://liquid-wq.github.io/raw-nes/">RAW-NES</a> (NES), <a href="https://liquid-wq.github.io/raw-snes/">RAW-SNES</a> (Super Nintendo) and <a href="https://liquid-wq.github.io/dream-raw/">DREAM-RAW</a> (Dreamcast).</p>
     <p>Built by <a href="https://github.com/liquid-wq">Liqui</a>.</p>
   </div>
 </footer>

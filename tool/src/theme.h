@@ -77,4 +77,13 @@ void Feld(const char* beschriftung, const char* wert, ImFont* wertschrift = null
 // Zustandspunkt mit Text, z. B. gruener Punkt plus "Hook laeuft".
 void Zustand(ImU32 farbe, const char* text);
 
+// Wie Zustand, in pulsierendem Rot: Hier fehlt noch etwas.
+void ZustandFehlt(const char* text);
+
+// Der Knopf fuer den naechsten Schritt: volle Breite, Akzentfarbe. Je Seite einer.
+bool Hauptknopf(const char* text);
+
+// Zwei Zeilen: Verbindung steht, Firmware fehlt.
+void SarooOhneFirmware();
+
 }  // namespace theme

@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 #include <windows.h>   // GetModuleFileNameA fuer ra_definitionen.txt
 
@@ -44,6 +45,63 @@ bool NachRaAdresse(uint32_t phys, uint32_t* ra) {
 RaSession::RaSession() {
     index_.Laden(core::StandardIndexPfad());
     einstellungen_.Laden();
+
+    std::string datei = core::StandardIndexPfad();
+    datei = datei.substr(0, datei.find_last_of("\\/") + 1) + "offene_freischaltungen.txt";
+    buchungen_.reset(new core::Buchungen(
+        datei,
+        [this](const core::Buchung& b, uint32_t her, std::string* fehler) {
+            core::RaClient konto;
+            {
+                std::lock_guard<std::mutex> g(konto_sperre_);
+                konto = konto_;
+            }
+            if (konto.Benutzer() != b.benutzer) return core::BuchungErgebnis::NichtErreicht;
+            bool abgelehnt = false;
+            if (konto.Freischalten(b.achievement_id, b.hash, b.hardcore, fehler, her, &abgelehnt))
+                return core::BuchungErgebnis::Angenommen;
+            return abgelehnt ? core::BuchungErgebnis::Abgelehnt : core::BuchungErgebnis::NichtErreicht;
+        },
+        [this](const core::Buchung& b, int zustand, int versuche, const std::string& fehler) {
+            if (zustand == 0) {
+                if (versuche > 1 || std::time(nullptr) - b.zeit > 30)
+                    Melden(T("Nachträglich gemeldet: ") + b.titel, app::Rang::Gut);
+            } else if (zustand == 2) {
+                Melden(T("Freischaltung nicht gemeldet (") + b.titel + "): " + fehler, app::Rang::Warnung);
+            } else if (versuche == 1) {
+                Melden(T("Freischaltung noch nicht gemeldet, wird wiederholt (") + b.titel + "): " + fehler,
+                       app::Rang::Warnung);
+            }
+        },
+        [this]() {
+            // Nur solange wirklich gespielt wird.
+            const unsigned long z = zuletzt_ausgewertet_.load();
+            if (!z || ::GetTickCount() - z > 30000) return;
+            core::RaClient konto;
+            uint32_t spiel;
+            std::string hash;
+            bool hardcore;
+            std::string text;
+            {
+                std::lock_guard<std::mutex> g(konto_sperre_);
+                konto = konto_;
+                text = puls_text_;
+                spiel = puls_spiel_;
+                hash = puls_hash_;
+                hardcore = puls_hardcore_;
+            }
+            if (spiel) konto.Ping(spiel, hash, hardcore, text);
+        }));
+    buchungen_->PulsAn(true);
+}
+
+void RaSession::KontoUebernehmen() {
+    {
+        std::lock_guard<std::mutex> g(konto_sperre_);
+        konto_ = client_;
+        if (!client_.Angemeldet()) puls_spiel_ = 0;
+    }
+    buchungen_->Benutzer(client_.Benutzer());
 }
 
 void RaSession::SpielVergessen() {
@@ -54,6 +112,10 @@ void RaSession::SpielVergessen() {
     gefragte_md5_.clear();
     hook_nachgetragen_ = false;
     gesendete_sperre_ = false;
+    {
+        std::lock_guard<std::mutex> k(konto_sperre_);
+        puls_spiel_ = 0;
+    }
     std::lock_guard<std::mutex> g(sperre_);
     spiel_neu_ = true;
     erkannt_neu_ = true;
@@ -76,7 +138,7 @@ void RaSession::HookNachtragen(
     // Abbilddatei, kein ROM-Ordner.
     const core::SetupErgebnis e = core::HookFuerSpiel(
         geladene_kennung_, spiel_.titel, spiel_.hash, spiel_.id, spiel_.achievements,
-        sperre);
+        sperre, spiel_.praesenz);
     if (!e.installierbar) {
         Melden(T("Hook konnte nicht erzeugt werden: ") + std::string(T(e.status.c_str())) +
                (e.hinweis.empty() ? "" : " — " + e.hinweis), app::Rang::Warnung);
@@ -189,6 +251,7 @@ RaSession::~RaSession() { Beenden(); }
 
 void RaSession::Beenden() {
     if (thread_.joinable()) thread_.join();
+    if (buchungen_) buchungen_->Beenden();
     LaufzeitAbbauen();
 }
 
@@ -212,6 +275,7 @@ void RaSession::AnmeldenStarten(const std::string& benutzer, const std::string& 
         std::string fehler;
         if (client_.Anmelden(benutzer, passwort, &fehler)) {
             Melden(T("Angemeldet als ") + client_.Benutzer(), app::Rang::Gut);
+            KontoUebernehmen();
             std::lock_guard<std::mutex> g(sperre_);
             anmeldung_neu_ = true;
         } else {
@@ -221,8 +285,28 @@ void RaSession::AnmeldenStarten(const std::string& benutzer, const std::string& 
     });
 }
 
+void RaSession::AnmeldenMitTokenStarten(const std::string& benutzer, const std::string& token) {
+    if (arbeitet_.load() || benutzer.empty() || token.empty()) return;
+    arbeitet_ = true;
+    if (thread_.joinable()) thread_.join();
+    thread_ = std::thread([this, benutzer, token]() {
+        std::string fehler;
+        bool ungueltig = false;
+        if (client_.AnmeldenMitToken(benutzer, token, &fehler, &ungueltig)) {
+            Melden(T("Angemeldet als ") + client_.Benutzer(), app::Rang::Gut);
+            KontoUebernehmen();
+            std::lock_guard<std::mutex> g(sperre_);
+            anmeldung_neu_ = true;
+        } else {
+            token_ausgang_ = ungueltig ? TokenAusgang::Ungueltig : TokenAusgang::KeineVerbindung;
+        }
+        arbeitet_ = false;
+    });
+}
+
 void RaSession::Abmelden() {
     client_.Abmelden();
+    KontoUebernehmen();
     LaufzeitAbbauen();
     spiel_geladen_ = false;
     geladene_kennung_.clear();
@@ -286,7 +370,7 @@ void RaSession::SpielLadenStarten(const std::string& kennung,
             char t[320];
             std::snprintf(t, sizeof(t),
                 T("RetroAchievements kennt diesen Abzug nicht (Prüfsumme %s). "
-                  "Live-Werte laufen weiter, es gibt nur nichts auszuwerten."),
+                  "Deshalb gibt es hier keine Achievements und keine Live-Werte."),
                 md5.c_str());
             Melden(t, app::Rang::Warnung);
             arbeitet_ = false;
@@ -305,6 +389,15 @@ void RaSession::SpielLadenStarten(const std::string& kennung,
         }
         if (!client_.SitzungStarten(&spiel, hardcore, &fehler))
             Melden(T("Sitzung nicht gestartet: ") + fehler, app::Rang::Warnung);
+        // Erreicht, aber noch nicht gemeldet: nicht ein zweites Mal ausloesen.
+        for (core::RaAchievement& a : spiel.achievements)
+            if (buchungen_->Offen(client_.Benutzer(), a.id, hardcore)) a.freigeschaltet = true;
+        {
+            std::lock_guard<std::mutex> g(konto_sperre_);
+            puls_spiel_ = spiel.id;
+            puls_hash_ = spiel.hash;
+            puls_hardcore_ = hardcore;
+        }
 
         int frei = 0;
         for (const core::RaAchievement& a : spiel.achievements)
@@ -339,8 +432,7 @@ void RaSession::SpielLadenStarten(const std::string& kennung,
             else
                 std::snprintf(u, sizeof(u), "%s",
                     T("Für dieses Spiel gibt es bei RetroAchievements noch keine "
-                      "Achievements. Erkennung und Live-Werte laufen trotzdem, es "
-                      "gibt nur nichts auszuwerten."));
+                      "Achievements, deshalb auch keine Live-Werte."));
             Melden(u, app::Rang::Warnung);
         }
         arbeitet_ = false;
@@ -355,6 +447,10 @@ void RaSession::LaufzeitAbbauen() {
     delete laufzeit_;
     laufzeit_ = nullptr;
     schatten_.clear();
+    praesenz_worte_.clear();
+    praesenz_text_.clear();
+    std::lock_guard<std::mutex> g(konto_sperre_);
+    puls_text_.clear();
 }
 
 // Die Definitionen aller Achievements neben das Programm schreiben,
@@ -391,6 +487,13 @@ void RaSession::LaufzeitAufbauen() {
             laufzeit_, a.id, a.definition.c_str(), nullptr, 0);
         if (rc == RC_OK) ++aktiv; else ++abgelehnt;
     }
+    // Rich Presence nur, wenn der Hook-Satz alle Adressen dafuer aufnimmt.
+    const core::SetupErgebnis satz = core::HookFuerSpiel(
+        geladene_kennung_, spiel_.titel, spiel_.hash, spiel_.id, spiel_.achievements,
+        false, spiel_.praesenz);
+    if (satz.praesenz && rc_runtime_activate_richpresence(
+                             laufzeit_, spiel_.praesenz.c_str(), nullptr, 0) == RC_OK)
+        praesenz_worte_ = core::PraesenzAdressen(spiel_.praesenz);
     if (abgelehnt > 0) {
         char t[160];
         std::snprintf(t, sizeof(t),
@@ -398,6 +501,31 @@ void RaSession::LaufzeitAufbauen() {
                         "und werden nie feuern."), abgelehnt);
         Melden(t, app::Rang::Warnung);
     }
+}
+
+bool RaSession::PraesenzFehlt(const std::vector<app::Watchwert>& werte) const {
+    if (arbeitet_.load() || praesenz_worte_.empty() || werte.empty()) return false;
+    for (uint32_t w : praesenz_worte_) {
+        bool da = false;
+        for (const app::Watchwert& x : werte) da = da || x.adresse == w;
+        if (!da) return true;
+    }
+    return false;
+}
+
+void RaSession::PraesenzPflegen() {
+    if (praesenz_worte_.empty() || ::GetTickCount() - praesenz_zeit_ < 1000) return;
+    praesenz_zeit_ = ::GetTickCount();
+    // Erst wenn jede Adresse einen Wert hat; mit Nullen gerechnet stimmte der Text nicht.
+    for (uint32_t w : praesenz_worte_) {
+        uint32_t ra = 0;
+        if (!NachRaAdresse(w, &ra) || !schatten_.count(ra)) return;
+    }
+    char t[256] = "";
+    rc_runtime_get_richpresence(laufzeit_, t, sizeof(t), &RaSession::Lesen, this, nullptr);
+    praesenz_text_ = t;
+    std::lock_guard<std::mutex> g(konto_sperre_);
+    puls_text_ = praesenz_text_;
 }
 
 uint32_t RaSession::Lesen(uint32_t adresse, uint32_t bytes, void* ud) {
@@ -465,15 +593,15 @@ void RaSession::Freischalten(uint32_t achievement_id) {
         einblenden_.push_back(std::move(f));
     }).detach();
 
-    // Melden laeuft nebenher, damit die Auswertung nicht auf das Netz wartet.
-    const std::string hash = spiel_.hash;
-    const bool hardcore = hardcore_;
-    std::thread([this, achievement_id, hash, hardcore, titel]() {
-        std::string fehler;
-        if (!client_.Freischalten(achievement_id, hash, hardcore, &fehler))
-            Melden(T("Freischaltung nicht gemeldet (") + titel + "): " + fehler,
-                   app::Rang::Warnung);
-    }).detach();
+    // Melden laeuft nebenher, damit die Auswertung nicht auf das Netz wartet,
+    // und wird wiederholt, bis der Server geantwortet hat (core/buchungen.h).
+    core::Buchung b;
+    b.benutzer = client_.Benutzer();
+    b.achievement_id = achievement_id;
+    b.hash = spiel_.hash;
+    b.hardcore = hardcore_;
+    b.titel = titel;
+    buchungen_->Hinzu(std::move(b));
 }
 
 void RaSession::Auswerten(const std::vector<app::Watchwert>& werte, bool hook_laeuft,
@@ -485,6 +613,7 @@ void RaSession::Auswerten(const std::vector<app::Watchwert>& werte, bool hook_la
     // Werte nicht frisch. Eingefrorene Werte gegen Bedingungen zu pruefen
     // koennte sonst zu falschen Freischaltungen fuehren.
     if (!hook_laeuft) return;
+    zuletzt_ausgewertet_ = ::GetTickCount();
 
     for (const app::Watchwert& w : werte)
         SchattenSetzen(w.adresse, w.wert);
@@ -492,6 +621,7 @@ void RaSession::Auswerten(const std::vector<app::Watchwert>& werte, bool hook_la
     g_aktive_sitzung = this;
     rc_runtime_do_frame(laufzeit_, &RaSession::Ereignis, &RaSession::Lesen, this, nullptr);
     g_aktive_sitzung = nullptr;
+    PraesenzPflegen();
     BedingungenAblegen();
 }
 
@@ -510,6 +640,7 @@ void RaSession::AuswertenBild(const std::vector<std::pair<uint32_t, uint32_t>>& 
     hardcore_ = hardcore;
     if (!laufzeit_ || !spiel_geladen_) return;
 
+    zuletzt_ausgewertet_ = ::GetTickCount();
     for (const auto& w : werte) SchattenSetzen(w.first, w.second);
 
     if (luecke) sperr_bilder_ = eintraege / 8 + 2;
@@ -521,6 +652,7 @@ void RaSession::AuswertenBild(const std::vector<std::pair<uint32_t, uint32_t>>& 
     g_aktive_sitzung = this;
     rc_runtime_do_frame(laufzeit_, &RaSession::Ereignis, &RaSession::Lesen, this, nullptr);
     g_aktive_sitzung = nullptr;
+    PraesenzPflegen();
 
     // Die Zustandsdatei nicht 60-mal je Sekunde schreiben.
     static unsigned long abgelegt = 0;
@@ -614,6 +746,8 @@ void RaSession::Abholen(app::State& state) {
         anmeldung_neu_ = false;
         state.angemeldet = client_.Angemeldet();
         state.anmeldename = client_.Benutzer();
+        // Laeuft schon ein Spiel, wird es jetzt mit dem Konto neu abgefragt.
+        if (state.angemeldet) gefragte_md5_.clear();
         if (!state.angemeldet) { state.achievements.clear(); state.spiel_name.clear(); }
     }
 
@@ -626,6 +760,8 @@ void RaSession::Abholen(app::State& state) {
             e.titel = a.titel;
             e.beschreibung = a.beschreibung;
             e.punkte = a.punkte;
+            e.art = a.art;
+            e.badge = a.badge;
             e.freigeschaltet = a.freigeschaltet;
             state.achievements.push_back(std::move(e));
         }
@@ -633,6 +769,26 @@ void RaSession::Abholen(app::State& state) {
             state.spiel_name = spiel_.titel;
             state.spiel_erkannt = true;
             state.ra_kennt_abzug = true;
+        }
+    }
+    // Fortschritt der offenen Achievements. Waehrend des Ladens gehoert die
+    // Laufzeit dem Nebenlaeufer.
+    if (!arbeitet_.load()) {
+        state.praesenz = praesenz_text_;
+        if (laufzeit_ && ::GetTickCount() - fortschritt_zeit_ >= 300) {
+            fortschritt_zeit_ = ::GetTickCount();
+            for (app::Achievement& a : state.achievements) {
+                unsigned wert = 0, ziel = 0;
+                char t[40] = "";
+                a.anteil = -1.0f;
+                a.fortschritt.clear();
+                if (a.freigeschaltet ||
+                    !rc_runtime_get_achievement_measured(laufzeit_, (uint32_t)a.id, &wert, &ziel) ||
+                    ziel == 0) continue;
+                rc_runtime_format_achievement_measured(laufzeit_, (uint32_t)a.id, t, sizeof(t));
+                a.anteil = wert >= ziel ? 1.0f : (float)wert / (float)ziel;
+                a.fortschritt = t;
+            }
         }
     }
     for (app::Freischaltung& f : einblenden_) state.neue_freischaltungen.push_back(std::move(f));

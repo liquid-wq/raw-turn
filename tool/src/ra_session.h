@@ -8,6 +8,7 @@
 #include <atomic>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -16,6 +17,7 @@
 #include "app_state.h"
 #include "core/game_index.h"
 #include "core/ra.h"
+#include "core/buchungen.h"
 #include "core/setup.h"
 
 struct rc_runtime_t;
@@ -27,6 +29,12 @@ public:
     ~RaSession();
 
     void AnmeldenStarten(const std::string& benutzer, const std::string& passwort);
+    void AnmeldenMitTokenStarten(const std::string& benutzer, const std::string& token);
+    // Ausgang der letzten Anmeldung mit Zugangsschluessel, einmal abholbar.
+    enum class TokenAusgang { Nichts, Ungueltig, KeineVerbindung };
+    TokenAusgang TokenAusgangAbholen() {
+        return token_ausgang_.exchange(TokenAusgang::Nichts);
+    }
     void Abmelden();
     bool Beschaeftigt() const { return arbeitet_.load(); }
 
@@ -77,6 +85,9 @@ public:
     // Laufwerk am PC nicht und es kann gar nicht geschrieben werden. Statt
     // aufzugeben wird gewartet. Gefahrlos oft aufrufbar.
     void HooksNachreichen();
+    // Der laufende Hook-Satz beobachtet die Adressen fuer Rich Presence nicht,
+    // etwa weil er aus einer aelteren Fassung stammt.
+    bool PraesenzFehlt(const std::vector<app::Watchwert>& werte) const;
     int WartendeHooks() const { return (int)wartende_.size(); }
 
     // Verbindung weg: Spiel und Achievements vergessen, damit nichts
@@ -119,12 +130,27 @@ private:
     static void Ereignis(const rc_runtime_event_t* e);
     void Freischalten(uint32_t achievement_id);
 
+    // Zugang fuer die Meldungen im Hintergrund, eigene Kopie: `client_` aendert
+    // sich beim An- und Abmelden.
+    void KontoUebernehmen();
+    std::mutex konto_sperre_;
+    core::RaClient konto_;
+    uint32_t puls_spiel_ = 0;
+    std::string puls_hash_;
+    bool puls_hardcore_ = false;
+    std::string puls_text_;
+    std::atomic<unsigned long> zuletzt_ausgewertet_{0};   // GetTickCount, 0 = nie
+
     core::RaClient client_;
     core::GameIndex index_;
     core::Einstellungen einstellungen_;
     core::RaSpiel spiel_;
     rc_runtime_t* laufzeit_ = nullptr;
 
+    std::vector<uint32_t> praesenz_worte_;   // Saturn-Adressen, leer = keine Rich Presence
+    std::string praesenz_text_;
+    unsigned long praesenz_zeit_ = 0, fortschritt_zeit_ = 0;
+    void PraesenzPflegen();
     std::map<uint32_t, uint8_t> schatten_;   // RA-Adresse -> Byte
     // Ein Saturn-Wort in den Schatten, mit der Vertauschung aus Auswerten.
     void SchattenSetzen(uint32_t saturn_adresse, uint32_t wert);
@@ -144,6 +170,7 @@ private:
 
     std::thread thread_;
     std::atomic<bool> arbeitet_{false};
+    std::atomic<TokenAusgang> token_ausgang_{TokenAusgang::Nichts};
 
     std::mutex sperre_;
     std::vector<app::Logzeile> ausgabe_;
@@ -159,4 +186,7 @@ private:
     bool erkannt_ra_ = false;
     // Freischaltungen samt geladenem Badge, bereit fuer die Einblendung.
     std::vector<app::Freischaltung> einblenden_;
+
+    // Zuletzt angelegt und zuerst beendet: Die Rueckrufe benutzen das Obige.
+    std::unique_ptr<core::Buchungen> buchungen_;
 };

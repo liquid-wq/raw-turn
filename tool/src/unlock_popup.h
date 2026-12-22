@@ -17,7 +17,8 @@ namespace popup {
 
 // Zeigt die Einblendung. Laeuft gerade eine, wird die neue danach gezeigt.
 // Spielt dazu den Freischalt-Ton.
-void Zeigen(const app::Freischaltung& f, bool englisch, float skalierung);
+// `kopf` ist die Zeile oben, `einheit` steht hinter den Punkten, beide UTF-8.
+void Zeigen(const app::Freischaltung& f, const char* kopf, const char* einheit, float skalierung);
 
 // Beim Programmende aufrufen.
 void Beenden();

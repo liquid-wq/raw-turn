@@ -49,11 +49,17 @@ struct Einstellungen {
     std::string rom_ordner;
     std::string saroocfg;
     std::string benutzer;
-    std::string port;
+    std::string port;        // Adapter der SAROO, siehe PortMerkmal in core/serial.h
     std::string stil;        // Farbschema, siehe theme.h; leer = Voreinstellung
     std::string sprache;     // "de" oder "en", siehe core/i18n.h; leer = Deutsch
     std::string goldblitz;   // "0" = aus; leer oder "1" = an
     std::string anzeige;     // Freischaltung: "werkzeug" = im Fenster; leer = Bildschirmrand
+    std::string merken;      // "0" = Anmeldung nicht merken
+    std::string token;       // RA-Zugangsschluessel, verschluesselt (core/geheim.h). Nie das Passwort.
+    std::string liste;       // "1" = Einzelheiten zu den Achievements ausgeklappt
+    std::string einrichtung; // "1" = Einrichtungsassistent durchlaufen
+    std::string nachricht;   // id der zuletzt gelesenen Nachricht, siehe nachricht.h
+    std::string popup_ossc;  // "1" = Freischaltungen zusaetzlich im Bild des OSSC (RAW-BEAM)
 
     bool Laden(const std::string& pfad = EinstellungsPfad());
     bool Speichern(const std::string& pfad = EinstellungsPfad()) const;

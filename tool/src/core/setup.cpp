@@ -27,6 +27,7 @@ extern "C" {
 #include "rc_runtime.h"
 #include "rc_runtime_types.h"
 #include "rc_consoles.h"
+#include "rc_internal.h"
 }
 
 namespace core {
@@ -49,9 +50,8 @@ namespace {
 //
 // Neun Worte SH-2-Code: kuenstlicher Rahmen, Sprung zum BIOS-Handler fuer
 // V-Blank-OUT, danach zurueck. Die Watch-Werte schreibt die Saturn-Firmware
-// selbst (ra_ingame.c). Im Normalfall (SatzTeil::Vollstaendig) geht dieser
-// Code gar nicht in den Hook-Satz; er bleibt fuer die Stufen zur Fehlersuche
-// und muss zu hook_aktuell in ra_ingame.c passen.
+// selbst. Im Normalfall (SatzTeil::Vollstaendig) geht dieser Code gar nicht
+// in den Hook-Satz; er bleibt fuer die Stufen zur Fehlersuche.
 //
 // Die drei letzten Worte sind Literale: Adresse des Nachlaufs (Ladeadresse
 // + 0x10), ungecachte Mailbox-Basis und BIOS-Handler fuer V-Blank-OUT.
@@ -351,16 +351,42 @@ std::vector<uint32_t> WatchAdressen(const std::vector<RaAchievement>& achievemen
     return std::vector<uint32_t>(worte.begin(), worte.end());
 }
 
+std::vector<uint32_t> PraesenzAdressen(const std::string& skript) {
+    std::set<uint32_t> worte;
+    if (skript.empty()) return {};
+    rc_runtime_t rt;
+    rc_runtime_init(&rt);
+    bool ok = rc_runtime_activate_richpresence(&rt, skript.c_str(), nullptr, 0) == RC_OK;
+    if (ok && rt.memrefs) {
+        for (const rc_modified_memref_list_t* l = &rt.memrefs->modified_memrefs; l; l = l->next)
+            for (int i = 0; i < l->count; ++i)
+                if (l->items[i].modifier_type == RC_OPERATOR_INDIRECT_READ) ok = false;
+        for (const rc_memref_list_t* l = &rt.memrefs->memrefs; l; l = l->next)
+            for (int i = 0; i < l->count; ++i) {
+                const int n = BytesJeGroesse(l->items[i].value.size);
+                for (int k = 0; k < n; ++k) {
+                    uint32_t phys = 0;
+                    if (NachPhysisch(l->items[i].address + (uint32_t)k, &phys)) worte.insert(phys & ~3u);
+                }
+            }
+    }
+    rc_runtime_destroy(&rt);
+    if (!ok) return {};
+    return std::vector<uint32_t>(worte.begin(), worte.end());
+}
+
 // Aus einem Achievement-Satz die kompletten M_-Zeilen erzeugen. Gemeinsame
 // Mitte von VerarbeiteAbbild (Abbilddatei vorhanden) und HookFuerSpiel (nur
 // das, was die laufende Konsole gemeldet hat).
-static void ZeilenBauen(const std::vector<RaAchievement>& achievements,
-                        SetupErgebnis* e, bool sperre) {
+static void ZeilenBauenMit(const std::vector<RaAchievement>& achievements,
+                           const std::vector<uint32_t>& dazu, SetupErgebnis* e, bool sperre) {
     int nicht_abbildbar = 0;
     std::vector<uint32_t> watch = WatchAdressen(achievements, &nicht_abbildbar);
 
     e->watch = (int)watch.size();
     e->achievements = (int)achievements.size();
+    for (uint32_t a : dazu)
+        if (std::find(watch.begin(), watch.end(), a) == watch.end()) watch.push_back(a);
 
     // In die Mailbox gehen die Watch-Adressen des Achievement-Sets und, als
     // letzter Eintrag, das Statuswort der Hardcore-Sperre. Die Frage „welches
@@ -381,7 +407,7 @@ static void ZeilenBauen(const std::vector<RaAchievement>& achievements,
     std::vector<std::string> zeilen;
     const std::vector<std::string> wz = WatchZeilen(watch, MailboxBasis(), &wfehler);
     if (wz.empty()) {
-        e->status = TK("zu viele Adressen");
+        e->status = TK("Set zu groß");
         e->hinweis = wfehler;
         return;
     }
@@ -436,11 +462,8 @@ static void ZeilenBauen(const std::vector<RaAchievement>& achievements,
     e->zeilen = std::move(zeilen);
     e->paare = (int)e->zeilen.size();
     if (e->paare > kMaxPaare) {
-        e->status = TK("Config-Puffer zu klein");
-        char t[128];
-        std::snprintf(t, sizeof(t), T("%d Paare, der Puffer fasst etwa %d."),
-                      e->paare, kMaxPaare);
-        e->hinweis = t;
+        e->status = TK("Set zu groß");
+        e->hinweis = T("Das Achievement-Set ist zu groß für RAW-TURN. Das Spiel läuft normal, aber ohne Achievements.");
         e->zeilen.clear();
         return;
     }
@@ -460,6 +483,21 @@ static void ZeilenBauen(const std::vector<RaAchievement>& achievements,
     }
 }
 
+static void ZeilenBauen(const std::vector<RaAchievement>& achievements, SetupErgebnis* e,
+                        bool sperre, const std::string& praesenz) {
+    const std::vector<uint32_t> dazu = PraesenzAdressen(praesenz);
+    if (!dazu.empty()) {
+        SetupErgebnis mit = *e;
+        ZeilenBauenMit(achievements, dazu, &mit, sperre);
+        if (mit.installierbar) {
+            mit.praesenz = true;
+            *e = std::move(mit);
+            return;
+        }
+    }
+    ZeilenBauenMit(achievements, {}, e, sperre);
+}
+
 SetupErgebnis VerarbeiteAbbild(const std::string& pfad, RaClient& client,
                                bool nur_mit_set) {
     SetupErgebnis e;
@@ -476,6 +514,7 @@ SetupErgebnis VerarbeiteAbbild(const std::string& pfad, RaClient& client,
     e.md5 = SaturnHash(pfad);
 
     std::vector<RaAchievement> achievements;
+    std::string praesenz;
     if (client.Angemeldet() && !e.md5.empty()) {
         uint32_t gid = 0;
         if (client.SpielAusHash(e.md5, &gid, &fehler) && gid != 0) {
@@ -484,6 +523,7 @@ SetupErgebnis VerarbeiteAbbild(const std::string& pfad, RaClient& client,
                 e.gameid = gid;
                 if (!spiel.titel.empty()) e.name = spiel.titel;
                 achievements = spiel.achievements;
+                praesenz = spiel.praesenz;
                 e.inoffiziell = spiel.inoffiziell;
             } else {
                 e.hinweis = T("Achievement-Set nicht ladbar: ") + fehler;
@@ -502,7 +542,7 @@ SetupErgebnis VerarbeiteAbbild(const std::string& pfad, RaClient& client,
     // Ohne Sperre: Die Einrichtung kennt die Hardcore-Einstellung nicht. Laeuft
     // das Spiel im Hardcore-Modus, schickt das Werkzeug den Hook-Satz mit Sperre
     // nach, sobald das Statuswort die fehlende Sperre meldet.
-    ZeilenBauen(achievements, &e, false);
+    ZeilenBauen(achievements, &e, false, praesenz);
 
     // Feinschliff der Statusmeldung, nur fuer den Weg ueber die Abbilddatei.
     if (e.installierbar && e.watch == 0) {
@@ -538,13 +578,13 @@ SetupErgebnis VerarbeiteAbbild(const std::string& pfad, RaClient& client,
 SetupErgebnis HookFuerSpiel(const std::string& kennung, const std::string& name,
                             const std::string& md5, uint32_t gameid,
                             const std::vector<RaAchievement>& achievements,
-                            bool sperre) {
+                            bool sperre, const std::string& praesenz) {
     SetupErgebnis e;
     e.kennung = kennung;
     e.name = name;
     e.md5 = md5;
     e.gameid = gameid;
-    ZeilenBauen(achievements, &e, sperre);
+    ZeilenBauen(achievements, &e, sperre, praesenz);
     return e;
 }
 
@@ -625,10 +665,8 @@ bool CfgErreichbar(const std::string& pfad) {
 
 // Warum die Datei nicht erreichbar ist, im Klartext.
 //
-// „nicht lesbar" allein hilft nicht weiter: Der haeufigste Fall
-// ist, dass die SD-Karte gerade in der SAROO steckt und das Laufwerk am PC
-// deshalb nicht existiert. Das ist kein Fehler, sondern der Normalfall waehrend
-// des Spielens -- es muss nur dastehen.
+// Der haeufigste Fall: Die SD-Karte steckt gerade in der SAROO, und das
+// Laufwerk am PC existiert deshalb nicht.
 std::string CfgGrund(const std::string& pfad) {
     if (pfad.empty()) return T("Es ist kein Pfad zur saroocfg.txt hinterlegt.");
 

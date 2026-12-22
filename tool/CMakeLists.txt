@@ -4,13 +4,10 @@ project(saturn_ra_monitor CXX C RC)
 # ---------------------------------------------------------------------------
 # Ziel: EINE Datei. Keine Begleit-DLLs ausser denen, die zu Windows gehoeren.
 #
-# Deshalb Dear ImGui statt Qt: ImGui wird als Quelltext mitkompiliert, die
-# Anbindung laeuft ueber user32/gdi32/opengl32, und die MinGW-Laufzeit wird
-# statisch dazugebunden. Zum Vergleich: der Qt-Weg in mega-raw braucht
-# windeployqt und liefert rund 73 Dateien aus.
+# Dear ImGui wird als Quelltext mitkompiliert, die Anbindung laeuft ueber
+# user32/gdi32/opengl32, und die MinGW-Laufzeit wird statisch dazugebunden.
 #
-# Fremdquellen liegen ABSICHTLICH ausserhalb des Projektordners, damit hier
-# ausschliesslich eigener Code liegt.
+# Fremdquellen liegen ausserhalb des Projektordners.
 # ---------------------------------------------------------------------------
 
 set(CMAKE_CXX_STANDARD 17)
@@ -23,19 +20,23 @@ set(CMAKE_C_STANDARD 99)
 # Sie landet in buildinfo.h (Anzeige im Fenster) UND im Dateinamen des
 # Programms.
 # ---------------------------------------------------------------------------
-set(BUILD_NR 104)
+set(BUILD_NR 144)
+set(VERSION_TEXT "1.1.0")
 string(TIMESTAMP BUILD_DATUM "%Y-%m-%d")
 configure_file(src/buildinfo.h.in "${CMAKE_BINARY_DIR}/erzeugt/buildinfo.h" @ONLY)
 
 # Programmsymbol als Windows-Ressource, siehe src/app.rc.in.
 set(APP_ICON_PFAD "${CMAKE_SOURCE_DIR}/assets/app.ico")
+# Kennung, an der das Update per Klick die neue Exe erkennt.
+file(WRITE "${CMAKE_BINARY_DIR}/erzeugt/update-id.txt" "RAW-TURN|${BUILD_NR}|${VERSION_TEXT}")
 configure_file(src/app.rc.in "${CMAKE_BINARY_DIR}/erzeugt/app.rc" @ONLY)
 
 set(DEPS_DIR "${CMAKE_SOURCE_DIR}/deps" CACHE PATH "Ordner mit imgui/ und rcheevos/")
 set(IMGUI_DIR "${DEPS_DIR}/imgui")
 set(RCHEEVOS_DIR "${DEPS_DIR}/rcheevos")
+set(MINIZ_DIR "${DEPS_DIR}/miniz" CACHE PATH "Ordner mit miniz.c")
 
-foreach(d "${IMGUI_DIR}/imgui.cpp" "${RCHEEVOS_DIR}/include/rc_client.h")
+foreach(d "${IMGUI_DIR}/imgui.cpp" "${RCHEEVOS_DIR}/include/rc_client.h" "${MINIZ_DIR}/miniz.c")
     if(NOT EXISTS "${d}")
         message(FATAL_ERROR "Fehlt: ${d}")
     endif()
@@ -68,8 +69,19 @@ file(GLOB RCHEEVOS_SOURCES
 # Anbindung an fremde Frontends, hier nicht gebraucht.
 list(FILTER RCHEEVOS_SOURCES EXCLUDE REGEX "rc_client_raintegration|rc_libretro")
 
+# Einblendung ueber das OSSC (RAW-BEAM): fehlt die Datei, wird der Platzhalter
+# gebaut (Programm ohne diese Funktion).
+set(OSSC_DATEI "${CMAKE_SOURCE_DIR}/src/zusatz/ossc.cpp" CACHE FILEPATH "Umsetzung der OSSC-Einblendung")
+if(NOT EXISTS "${OSSC_DATEI}")
+    set(OSSC_DATEI "${CMAKE_SOURCE_DIR}/src/zusatz/ossc_leer.cpp")
+endif()
+
 add_executable(saturn_ra_monitor WIN32
     src/main.cpp
+    src/direktupdate.cpp
+    src/json.cpp
+    src/nachricht.cpp
+    "${MINIZ_DIR}/miniz.c"
     "${CMAKE_BINARY_DIR}/erzeugt/app.rc"
     src/buildinfo.cpp
     src/theme.cpp
@@ -77,26 +89,30 @@ add_executable(saturn_ra_monitor WIN32
     src/ra_session.cpp
     src/setup_window.cpp
     src/unlock_popup.cpp
-    # Kernschicht: ohne jeden Oberflaechen-Bezug, damit sie sich unveraendert
-    # auf anderen Zielen uebersetzen laesst -- dieselbe Regel, die sich in
-    # mega-raw beim Sprung auf den ESP32 ausgezahlt hat.
+    src/badges.cpp
+    "${OSSC_DATEI}"
+    # Kernschicht: ohne Oberflaechen-Bezug, damit sie sich unveraendert auf
+    # anderen Zielen uebersetzen laesst.
     src/core/protocol.cpp
     src/core/mailbox.cpp
     src/core/serial.cpp
     src/core/http.cpp
     src/core/ra.cpp
     src/core/game_index.cpp
+    src/core/geheim.cpp
     src/core/setup.cpp
     src/core/dialoge.cpp
     src/core/i18n.cpp
     src/core/bps.cpp
     src/core/firmware.cpp
+    src/core/saroo_shell.cpp
+    src/core/buchungen.cpp
     ${IMGUI_SOURCES}
     ${RCHEEVOS_SOURCES}
 )
 
 target_include_directories(saturn_ra_monitor PRIVATE
-    src
+    src src/zusatz "${MINIZ_DIR}"
     "${CMAKE_BINARY_DIR}/erzeugt"
     "${IMGUI_DIR}"
     "${IMGUI_DIR}/backends"
@@ -114,15 +130,16 @@ target_compile_definitions(saturn_ra_monitor PRIVATE
 )
 
 target_link_libraries(saturn_ra_monitor PRIVATE
-    opengl32 gdi32 user32 shell32 comdlg32 dwmapi
+    opengl32 bcrypt gdi32 user32 shell32 comdlg32 dwmapi
     setupapi        # Auflisten der seriellen Anschluesse samt USB-Kennung
+    crypt32         # Zugangsschluessel verschluesselt ablegen, siehe src/core/geheim.cpp
     winhttp         # HTTPS zu RetroAchievements, siehe src/core/http.cpp
     gdiplus ole32   # Freischalt-Einblendung samt PNG-Badges, siehe src/unlock_popup.cpp
     winmm           # Freischalt-Ton
 )
 
 if(MINGW)
-    # Der Kern der Sache: keine libstdc++/libgcc/libwinpthread daneben.
+    # Keine libstdc++/libgcc/libwinpthread als Begleitdatei.
     #
     # -municode ist Pflicht, sobald der Einstiegspunkt wWinMain heisst.
     # Ohne das sucht der MinGW-Startcode stur nach WinMain und der Link
@@ -151,17 +168,22 @@ set_target_properties(saturn_ra_monitor PROPERTIES
 # ---------------------------------------------------------------------------
 add_executable(selbsttest
     src/selbsttest.cpp
+    src/json.cpp
+    src/nachricht.cpp
     src/core/protocol.cpp
     src/core/mailbox.cpp
     src/core/serial.cpp
     src/core/http.cpp
     src/core/ra.cpp
     src/core/game_index.cpp
+    src/core/geheim.cpp
     src/core/setup.cpp
     src/core/dialoge.cpp
     src/core/i18n.cpp
     src/core/bps.cpp
     src/core/firmware.cpp
+    src/core/saroo_shell.cpp
+    src/core/buchungen.cpp
     ${RCHEEVOS_SOURCES}
 )
 target_include_directories(selbsttest PRIVATE
@@ -169,7 +191,7 @@ target_include_directories(selbsttest PRIVATE
     "${RCHEEVOS_DIR}/src/rcheevos" "${RCHEEVOS_DIR}/src/rhash")
 target_compile_definitions(selbsttest PRIVATE
     WIN32_LEAN_AND_MEAN NOMINMAX RC_DISABLE_LUA)
-target_link_libraries(selbsttest PRIVATE setupapi winhttp shell32 comdlg32 ole32)
+target_link_libraries(selbsttest PRIVATE setupapi crypt32 winhttp shell32 comdlg32 ole32)
 if(MINGW)
     target_link_options(selbsttest PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

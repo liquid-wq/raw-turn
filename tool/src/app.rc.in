@@ -7,3 +7,4 @@
 // Der Pfad wird von CMake eingesetzt, weil windres relative Pfade nicht
 // verlaesslich gegen den Ort dieser Datei aufloest.
 1 ICON "@APP_ICON_PFAD@"
+400 RCDATA "@CMAKE_BINARY_DIR@/erzeugt/update-id.txt"

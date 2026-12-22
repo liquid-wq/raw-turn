@@ -1,5 +1,6 @@
 #include "theme.h"
 
+#include <cmath>
 #include <windows.h>
 
 #include "core/i18n.h"   // nur TK(): markiert die Schemanamen fuer die Uebersetzung
@@ -49,8 +50,8 @@ ImFont* Lade(const char* const* kandidaten, int anzahl, float groesse) {
 
 // --- Paletten -------------------------------------------------------------
 //
-// `karte` 0 heisst: Gruppen nur durch Haarlinien getrennt, wie
-// bisher. Die Zustandsfarben gut/Warnung/Fehler sind je Schema angepasst,
+// `karte` 0 heisst: Gruppen nur durch Haarlinien getrennt.
+// Die Zustandsfarben gut/Warnung/Fehler sind je Schema angepasst,
 // damit sie auch auf hellem Grund lesbar bleiben.
 struct Palette {
     const char* kennung;
@@ -155,13 +156,14 @@ void StilSetzen(Stil stil) {
     f[ImGuiCol_SeparatorHovered]    = C(kLinie);
     f[ImGuiCol_SeparatorActive]     = C(kMessing);
     f[ImGuiCol_CheckMark]           = C(kMessing);
+    f[ImGuiCol_CheckboxSelectedBg]  = C(kFeld);
     f[ImGuiCol_SliderGrab]          = C(kMessing);
     f[ImGuiCol_SliderGrabActive]    = C(kMessing);
     f[ImGuiCol_ScrollbarBg]         = ImVec4(0, 0, 0, 0);
     f[ImGuiCol_ScrollbarGrab]       = C(kFein);
     f[ImGuiCol_ScrollbarGrabHovered]= C(kLinie);
     f[ImGuiCol_ScrollbarGrabActive] = C(kSehrLeise);
-    // „Heute" bleibt exakt wie bisher: Kopfzeile auf Grund, kraeftigere Linie.
+    // „Heute": Kopfzeile auf Grund, kraeftigere Linie.
     f[ImGuiCol_TableHeaderBg]       = C(p.karte ? flaeche : kGrund);
     f[ImGuiCol_TableBorderStrong]   = C(p.karte ? kFein : kLinie);
     f[ImGuiCol_TableBorderLight]    = C(kFein);
@@ -218,13 +220,21 @@ void Apply(float dpi_scale) {
 
 // ------------------------------------------------------------------------
 
+static std::string Gross(const char* text) {
+    wchar_t w[256];
+    if (!::MultiByteToWideChar(CP_UTF8, 0, text, -1, w, 256)) return text;
+    ::CharUpperW(w);
+    char s[768];
+    if (!::WideCharToMultiByte(CP_UTF8, 0, w, -1, s, sizeof(s), nullptr, nullptr)) return text;
+    return s;
+}
+
 void Marke(const char* text) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(kMarke));
     if (gMarkeMonoGross) {
-        // Wie auf einem Messgeraet: Monoschrift, Grossbuchstaben. Die
-        // Beschriftungen sind reines ASCII, toupper genuegt.
-        std::string gross(text);
-        for (char& c : gross) c = (char)std::toupper((unsigned char)c);
+        // Wie auf einem Messgeraet: Monoschrift, Grossbuchstaben, auch fuer
+        // Umlaute und Akzente.
+        const std::string gross = Gross(text);
         if (mono) ImGui::PushFont(mono, 0.0f);
         ImGui::TextUnformatted(gross.c_str());
         if (mono) ImGui::PopFont();
@@ -261,6 +271,33 @@ void Zustand(ImU32 farbe, const char* text) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(farbe));
     ImGui::TextUnformatted(text);
     ImGui::PopStyleColor();
+}
+
+bool Hauptknopf(const char* text) {
+    const ImVec4 a = ImGui::ColorConvertU32ToFloat4(kMessing);
+    const bool hell = 0.30f * a.x + 0.59f * a.y + 0.11f * a.z > 0.5f;
+    const float d = hell ? -0.08f : 0.08f;
+    auto Stufe = [&](float f) { return ImVec4(a.x + d * f, a.y + d * f, a.z + d * f, 1.0f); };
+    ImGui::PushStyleColor(ImGuiCol_Button, a);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Stufe(1.0f));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, Stufe(2.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, hell ? ImVec4(0.07f, 0.07f, 0.06f, 1.0f) : ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    if (bold) ImGui::PushFont(bold, 0.0f);
+    const bool klick = ImGui::Button(text, ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.6f));
+    if (bold) ImGui::PopFont();
+    ImGui::PopStyleColor(4);
+    return klick;
+}
+
+void ZustandFehlt(const char* text) {
+    // Eine Periode je 1,2 Sekunden; nie ganz weg, damit es lesbar bleibt.
+    const float welle = 0.5f + 0.5f * std::cos((float)ImGui::GetTime() * 5.236f);
+    Zustand(IM_COL32(0xf0, 0x48, 0x48, (int)(110.0f + 145.0f * welle)), text);
+}
+
+void SarooOhneFirmware() {
+    Zustand(kSalbei, T("SAROO verbunden"));
+    ZustandFehlt(T("Die RAW-TURN-Firmware fehlt noch."));
 }
 
 }  // namespace theme

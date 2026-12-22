@@ -37,30 +37,43 @@ Adapters. C und D bleiben frei. Wo J2 liegt und wie verdrahtet wird, zeigt
 
 ## Los geht's
 
-1. Die neueste Fassung des Programms herunterladen und starten.
-2. Die SD-Karte der SAROO in den PC stecken. Unter **SAROO einrichten** auf
-   **Firmware und Spiele…** klicken, die Karte wählen und **Firmware patchen**
-   klicken.
-3. Die Karte zurück in die SAROO und die Saturn einschalten. Ein Firmware
-   Update im SAROO-Menü ist nicht nötig.
-4. Mit dem RetroAchievements-Konto anmelden. Den seriellen Adapter findet das
-   Programm selbst.
-5. Ein Spiel starten. Beim ersten Mal bereitet das Programm es vor und schickt
-   der SAROO, was sie braucht. Ab dem nächsten Start dieses Spiels zählen die
-   Achievements.
+1. Die neueste Fassung herunterladen, entpacken und `raw-turn.exe` starten.
+   Der Einrichtungsassistent öffnet sich von selbst und führt dich durch alle
+   Schritte.
+2. Die SD-Karte bleibt in der SAROO. Den USB-Adapter an den PC anschließen und
+   die Saturn einschalten. Das Programm findet die SAROO selbst und spielt die
+   RAW-TURN-Firmware über USB auf. Danach die Saturn einmal aus- und wieder
+   einschalten.
+3. Mit dem RetroAchievements-Konto anmelden.
+4. Auf **Alle Spiele über USB vorbereiten** klicken. Das dauert einige Minuten,
+   danach zählen die Achievements schon beim ersten Start eines Spiels. Der
+   Schritt ist freiwillig. Ohne ihn startest du jedes Spiel beim ersten Mal
+   zweimal.
+5. Ein Spiel starten. Das Programm erkennt es und zeigt seine Achievements.
 
-Das Programm liefert keine SAROO-Firmware mit. Es nimmt die offizielle
-Firmware v0.9 von tpunix, von deiner Karte oder direkt von der Release-Seite
-des SAROO-Projekts, und wendet meine Patches auf deinem PC darauf an.
-Gepatcht werden nur die beiden Dateien, die die SAROO bei jedem Start von der
-Karte lädt, das STM32-Programm und das Saturn-Programm. Der FPGA bleibt der
-offizielle. Liegt auf deiner Karte eine andere Firmware, wird sie durch
-die gepatchte offizielle ersetzt. Was vorher auf der Karte lag, sichert das Programm
-zuerst, und **Original wiederherstellen** holt es zurück.
+Für den Weg über USB muss auf der SAROO die offizielle Firmware v0.9 laufen.
+Du kannst die Firmware auch mit der SD-Karte im PC aufspielen, der Assistent
+bietet beide Wege an.
 
-Im selben Fenster lassen sich auch alle Spiele auf der Karte auf einmal
-vorbereiten. Das Programm schreibt dann in die `saroocfg.txt` und sichert sie
-vorher.
+Das Programm liefert keine SAROO-Firmware mit. Es lädt die offizielle Firmware
+v0.9 von tpunix von der Release-Seite des SAROO-Projekts oder nimmt sie von
+deiner Karte und wendet meine Patches auf deinem PC darauf an. Gepatcht werden
+nur die beiden Dateien, die die SAROO bei jedem Start von der Karte lädt, das
+STM32-Programm und das Saturn-Programm. Der FPGA bleibt der offizielle. Deine
+Spiele und Spielstände werden nicht verändert.
+
+In den **Optionen** kommst du jederzeit zur offiziellen Firmware zurück.
+
+## Popups auf dem Fernseher (freiwillig)
+
+Spielst du über ein OSSC, kann RAW-TURN die Achievement-Popups direkt im Bild
+auf dem Fernseher zeigen. Die OK-Taste der OSSC-Fernbedienung öffnet die
+Achievement-Liste des laufenden Spiels. Dafür brauchst du ein OSSC mit der
+Firmware [RAW-BEAM](https://github.com/liquid-wq/raw-beam) und einen
+USB-Blaster. Einschalten kannst du es im letzten Schritt des
+Einrichtungsassistenten oder in den **Optionen**. Wie der USB-Blaster
+angeschlossen wird, zeigt die
+[Anleitung](https://liquid-wq.github.io/raw-beam/setup.html#blaster) (englisch).
 
 ## Speicherstände
 
@@ -78,7 +91,13 @@ vorbereiteten Spiele, einzelne lassen sich dort entfernen.
 
 ## Gut zu wissen
 
-Hardcore gibt es noch nicht. Jede Freischaltung wird als Softcore gezählt.
+- Hardcore gibt es noch nicht. Jede Freischaltung wird als Softcore gezählt.
+- Einige sehr große Achievement-Sets passen nicht hinein. Das Programm sagt es
+  dir, und das Spiel läuft normal ohne Achievements.
+- Das Programm gibt es auf Deutsch, Englisch, Spanisch, Portugiesisch,
+  Französisch, Italienisch und Polnisch.
+- Gibt es eine neue Version, meldet sich das Programm und kann sich selbst
+  aktualisieren.
 
 ## Aufbau des Repositorys
 
@@ -97,7 +116,10 @@ RAW-TURN ist kostenlos nutzbar. Der Quelltext ist öffentlich zum Lesen und
 Prüfen, aber nicht Open Source — siehe [LICENSE](LICENSE). Fremdkomponenten
 stehen in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-Es gibt auch eine Fassung für das Mega Drive, [MEGA-RAW](https://github.com/liquid-wq/mega-raw),
-und eine für das NES, [RAW-NES](https://github.com/liquid-wq/raw-nes).
+Für andere Konsolen gibt es ebenfalls Fassungen:
+[MEGA-RAW](https://github.com/liquid-wq/mega-raw) (Mega Drive),
+[RAW-NES](https://github.com/liquid-wq/raw-nes) (NES),
+[RAW-SNES](https://github.com/liquid-wq/raw-snes) (Super Nintendo) und
+[DREAM-RAW](https://github.com/liquid-wq/dream-raw) (Dreamcast).
 
 Liqui

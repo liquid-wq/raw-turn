@@ -4,9 +4,7 @@
 // GET und POST mit Formularinhalt. Keine Fremdbibliothek, kein eigener
 // TLS-Stapel -- WinHTTP gehoert zu Windows.
 //
-// Das Gegenstueck in mega-raw heisst ra_network und wurde fuer den ESP32
-// gegen esp_http_client getauscht. Dieselbe Naht wird hier eingehalten: Nur
-// diese Datei kennt die Plattform, alles darueber nicht.
+// Nur diese Datei kennt die Plattform, alles darueber nicht.
 #pragma once
 
 #include <string>

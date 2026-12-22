@@ -1,5 +1,6 @@
 #include "core/i18n.h"
 
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <string>
@@ -11,6 +12,7 @@ namespace {
 std::atomic<int> gSprache{(int)Sprache::De};
 
 struct Paar { const char* de; const char* en; };
+struct Weitere { const char* de; const char* text[5]; };   // es, pt, fr, it, pl
 
 // Deutsch -> Englisch. Der deutsche Text muss Zeichen fuer Zeichen dem im
 // Quelltext entsprechen. Platzhalter wie %s
@@ -26,15 +28,12 @@ const Paar kTabelle[] = {
     {"Farbschema", "Colour scheme"},
     // --- Speicherstaende ohne Ingame-Menue --------------------------------
     {"Speicherstände", "Save states"},
-    {"Slots lesen", "Read slots"},
     {"Speichern", "Save"},
     {"Laden", "Load"},
     {"leer", "empty"},
     {"Im Hardcore-Modus gesperrt.", "Locked in hardcore mode."},
     {"Konsole arbeitet … das Spiel steht so lange still.",
      "Console is working … the game is paused meanwhile."},
-    {"L + R + Unten am Pad legt einen neuen Schnellstand X.n an (die letzten 10 bleiben).",
-     "L + R + Down on the pad creates a new quick save X.n (the last 10 are kept)."},
     {"Gespeichert in Slot ", "Saved to slot "},
     {"Ingame-Menü im Hardcore-Modus gesperrt.", "In-game menu locked in hardcore mode."},
     {"Das Ingame-Menü ist in diesem Spiel nicht möglich. Speichern mit L + R + Unten oder hier im Werkzeug.",
@@ -54,6 +53,29 @@ const Paar kTabelle[] = {
      "Could not send the save state request."},
     {"Fehler melden", "Report a bug"},
     {"Freischalt-Anzeige testen", "Test unlock notification"},
+    {"Popup über OSSC aktivieren (RAW-BEAM)", "Enable popup via the OSSC (RAW-BEAM)"},
+    {"Braucht ein OSSC mit RAW-BEAM-Firmware und einen USB-Blaster.",
+     "Needs an OSSC with the RAW-BEAM firmware and a USB-Blaster."},
+    {"Pkt", "pts"},
+    {"Nachträglich gemeldet: ", "Reported later: "},
+    {"Freischaltung noch nicht gemeldet, wird wiederholt (", "Unlock not reported yet, will retry ("},
+    {"Für ein OSSC: Popups direkt im Bild auf dem Fernseher.",
+     "For an OSSC: popups right in the picture on your TV."},
+    {"Anleitung: so wird der USB-Blaster angeschlossen", "Guide: how to connect the USB-Blaster"},
+    {"Nachricht", "Message"},
+    {"Mehr erfahren", "Learn more"},
+    {"Einblendung im OSSC testen", "Test popup on the OSSC"},
+    {"OSSC: verbunden", "OSSC: connected"},
+    {"OSSC: kein USB-Blaster angesteckt", "OSSC: no USB-Blaster plugged in"},
+    {"OSSC: USB-Blaster mit falschem Treiber (libusb-win32 nötig, z. B. mit Zadig)",
+     "OSSC: USB-Blaster has the wrong driver (needs libusb-win32, e.g. with Zadig)"},
+    {"OSSC: USB-Blaster von einem anderen Programm belegt", "OSSC: USB-Blaster is in use by another program"},
+    {"OSSC: keine Antwort - ist das OSSC eingeschaltet?", "OSSC: no answer - is the OSSC switched on?"},
+    {"OSSC: ohne RAW-BEAM-Firmware", "OSSC: no RAW-BEAM firmware"},
+    {"OSSC: wird gesucht...", "OSSC: searching..."},
+    {"OSSC: Übertragung fehlgeschlagen.", "OSSC: transfer failed."},
+    {"OSSC: Einblendung gesendet.", "OSSC: popup sent."},
+    {"OSSC: Verbindung in Ordnung, Probe-Einblendung gesendet.", "OSSC: connection OK, test popup sent."},
     {"Ordner wählen und auf Prüfen klicken.", "Choose a folder and click Check."},
     {"Probe-Anzeige", "Test notification"},
     {"So sieht eine Freischaltung aus.", "This is what an unlock looks like."},
@@ -68,25 +90,49 @@ const Paar kTabelle[] = {
     {"RetroAchievements-Login", "RetroAchievements login"},
     {"Benutzername", "Username"},
     {"Passwort", "Password"},
-    {"speichern", "remember"},
+    {"angemeldet bleiben", "stay logged in"},
+    {"Dein Passwort wird nie gespeichert, nur ein verschlüsselter Zugangsschlüssel.",
+     "Your password is never stored, only an encrypted access token."},
+    {"Die gespeicherte Anmeldung gilt nicht mehr. Bitte neu anmelden.",
+     "The saved login is no longer valid. Please log in again."},
+    {"RetroAchievements ist nicht erreichbar. Die Anmeldung wird wiederholt.",
+     "RetroAchievements cannot be reached. The login will be retried."},
+    {"Der USB-Adapter wurde abgezogen.", "The USB adapter was unplugged."},
+    {"SAROO verbunden", "SAROO connected"},
+    {"Log kopieren", "Copy log"},
+    {"Kopiert!", "Copied!"},
+    {"Einrichtungsassistent", "Setup wizard"},
+    {"Einrichtungsassistent…", "Setup wizard…"},
+    {"Sprache", "Language"},
+    {"SD-Karte", "SD card"},
+    {"Anmeldung", "Login"},
+    {"Fertig", "Done"},
+    {"Weiter", "Next"},
+    {"Überspringen", "Skip"},
+    {"Melde dich mit deinem RetroAchievements-Konto an.",
+     "Log in with your RetroAchievements account."},
+    {"USB-Adapter gefunden, warte auf die SAROO…", "USB adapter found, waiting for the SAROO…"},
+    {"Suche den USB-Adapter…", "Looking for the USB adapter…"},
+    {"Alle Spiele im Voraus vorbereiten (freiwillig)", "Prepare all games in advance (optional)"},
+    {"Nicht nötig: RAW-TURN bereitet jedes Spiel beim ersten Start selbst vor.",
+     "Not required: RAW-TURN prepares each game by itself on its first start."},
+    {"Dieses Spiel hat bei RetroAchievements keine Achievements. Deshalb werden keine Werte "
+     "beobachtet.",
+     "This game has no achievements on RetroAchievements, so no values are watched."},
     {"Anmelden", "Log in"},
     {"Abmelden", "Log out"},
     {"meldet an…", "logging in…"},
     {"angemeldet als ", "logged in as "},
-    {"nicht angemeldet", "not logged in"},
 
     {"SAROO einrichten", "Set up SAROO"},
     {"Firmware und Spiele…", "Firmware and games…"},
-    {"Patcht einmalig die Firmware der SAROO auf der SD-Karte. Auf Wunsch richtet es auch "
-     "den Hook für einen kompletten ROM-Ordner im Voraus ein. Ohne das ein Spiel zweimal "
-     "starten: Beim ersten Start wird der Hook eingetragen, beim zweiten ist er aktiv.",
-     "Patches the SAROO firmware on the SD card, once. It can also set up the hook for a "
-     "whole ROM folder in advance. Without that, start a game twice: the first start "
-     "stores the hook, the second start activates it."},
+    {"Einmal nötig: Firmware, Anmeldung und Spiele vorbereiten. Der Einrichtungsassistent führt dich durch alle Schritte.",
+     "One-time setup: firmware, login and preparing the games. The setup wizard guides you through every step."},
+    {"Spiel erkannt und schon vorbereitet. Die Achievements zählen gleich.",
+     "Game detected and already prepared. Achievements will count in a moment."},
 
     // Firmware der SAROO
     {"Firmware der SAROO", "SAROO firmware"},
-    {"Spiele", "Games"},
     {"SD-Karte, z. B. H:\\", "SD card, e.g. H:\\"},
     {"Karte wählen…", "Choose card…"},
     {"SD-Karte der SAROO wählen", "Choose the SAROO SD card"},
@@ -100,9 +146,20 @@ const Paar kTabelle[] = {
     {"Freischalt-Anzeige", "Unlock display"},
     {"am Bildschirmrand", "at the screen edge"},
     {"im Werkzeug", "inside the tool"},
-    {"Update verfügbar", "Update available"},
-    {"Eine neue Version ist verfügbar (Build %d, du hast Build %d).",
-     "A new version is available (build %d, you have build %d)."},
+    {"Update wird heruntergeladen und geprüft ...",
+     "Downloading and checking the update ..."},
+    {"Das Update konnte nicht vorbereitet werden. Die bisherige Version bleibt erhalten.",
+     "The update could not be prepared. Your current version is unchanged."},
+    {"Das Update konnte nicht gestartet werden. Die bisherige Version wurde wiederhergestellt.",
+     "The update could not start. Your previous version has been restored."},
+    {"Bitte warten, bis der laufende Vorgang beendet ist.",
+     "Please wait for the current operation to finish."},
+    {"RAW-TURN %s ist erschienen, du hast %s.\n\nJetzt aktualisieren? Das Programm startet danach neu.",
+     "RAW-TURN %s is available; you have %s.\n\nUpdate now? The program restarts afterwards."},
+    {"Eine neue Version ist verfügbar, du hast %s.",
+     "A new version is available; you have %s."},
+    {"Ja",
+     "Yes"},
     {"Herunterladen", "Download"},
     {"Später", "Later"},
     {"Firmware patchen", "Patch firmware"},
@@ -143,7 +200,6 @@ const Paar kTabelle[] = {
     {"nicht verbunden", "not connected"},
     {"Anschluss offen, Gerät noch nicht erkannt", "Port open, device not detected yet"},
     {"keine Antwort", "no response"},
-    {"SAROO erkannt, kein Hook installiert", "SAROO detected, no hook installed"},
     {"SAROO verbunden, Hook läuft", "SAROO connected, hook running"},
     {"SAROO verbunden, Bildzähler steht", "SAROO connected, frame counter stuck"},
 
@@ -191,10 +247,6 @@ const Paar kTabelle[] = {
 
     // --- Anschlusssuche ---------------------------------------------------
     {"Kein serieller Anschluss gefunden.", "No serial port found."},
-    {"Anschluss vorausgewählt: %s (%s).", "Port preselected: %s (%s)."},
-    {"%d Anschluss/Anschlüsse gefunden.", "%d port(s) found."},
-    {"Erst trennen, der Anschluss ist belegt.", "Disconnect first, the port is in use."},
-    {"Suche Anschluss, höre an jedem kurz mit…", "Searching port, listening briefly on each…"},
     {"Kein Gerät hat geantwortet. Der Anschluss ist nur nach USB-Kennung geraten.",
      "No device answered. The port was only guessed from its USB ID."},
     {"Baudrate muss eine Zahl sein.", "Baud rate must be a number."},
@@ -237,22 +289,21 @@ const Paar kTabelle[] = {
     {"Hook-Satz konnte nicht gesendet werden.", "Could not send the hook set."},
     {"Hook-Satz an die SAROO gesendet: %d Bytes in %d Teilen.",
      "Hook set sent to the SAROO: %d bytes in %d parts."},
-    {"SAROO meldet sich und das Spiel ist erkannt, aber es kommen keine Watch-Werte: für "
-     "dieses Spiel ist kein Hook aktiv. Entweder hat es kein Achievement-Set, oder das Spiel "
-     "wurde seit dem Einrichten nicht neu gestartet — die M_-Zeilen wirken erst beim "
-     "nächsten Spielstart.",
-     "The SAROO responds and the game is detected, but no watch values arrive: no hook is "
-     "active for this game. Either it has no achievement set, or the game has not been "
-     "restarted since setup — the M_ lines only take effect on the next game start."},
-    {"SAROO erkannt, sie meldet sich. Es kommen aber keine Watch-Werte: für das laufende "
-     "Spiel ist kein Hook installiert. Dafür unter „Firmware und Spiele“ den "
-     "ROM-Ordner einrichten.",
-     "SAROO detected, it responds. But no watch values arrive: no hook is installed for "
-     "the running game. Set up the ROM folder under “Firmware and games”."},
-    {"Es kommen Daten an, aber sie sehen nicht nach SAROO aus. Stimmt der Anschluss und die "
-     "Rate 1000000?",
-     "Data is arriving, but it does not look like a SAROO. Are the port and the rate "
-     "1000000 correct?"},
+    {"Spiel erkannt. Hat es Achievements, bereitet RAW-TURN es jetzt vor. Sie zählen ab dem "
+     "nächsten Start des Spiels.",
+     "Game detected. If it has achievements, RAW-TURN prepares it now. They count from the "
+     "next start of the game."},
+    {"SAROO gefunden. Starte jetzt ein Spiel.", "SAROO found. Start a game now."},
+    {"Es kommen Daten an, aber noch kein Spiel. Starte ein Spiel auf der SAROO. Bleibt es "
+     "dabei, prüfe Anschluss und Verkabelung.",
+     "Data is arriving, but no game yet. Start a game on the SAROO. If nothing changes, "
+     "check the port and the wiring."},
+    {"Die SAROO antwortet, die Verkabelung stimmt. Es läuft aber nicht die Firmware von "
+     "RAW-TURN. Steckt die SD-Karte richtig, und ist die Firmware eingerichtet? Der "
+     "Einrichtungsassistent hilft dabei.",
+     "The SAROO answers and the wiring is fine, but it is not running the RAW-TURN firmware. "
+     "Is the SD card seated properly, and is the firmware set up? The setup wizard helps with "
+     "that."},
     {"Seit 12 Sekunden kommt nichts. Das kann normal sein, die SAROO meldet sich nur bei "
      "Plattenzugriffen. Bleibt es still: Anschluss, Rate 1000000, Verkabelung G an G, RXD "
      "an T, TXD an R, Konsole eingeschaltet prüfen.",
@@ -280,13 +331,9 @@ const Paar kTabelle[] = {
      "starts."},
     {"Speicherstände werden freigegeben. Das wirkt ab dem nächsten Start des Spiels.",
      "Save states are being unlocked. This takes effect the next time the game starts."},
-    {"Hardcore aktiv, Speicherstände gesperrt", "Hardcore active, save states locked"},
-    {"Goldblitz am Fernseher", "Gold flash on the TV"},
     {"CRC-Fehler, Rohbytes: ", "CRC error, raw bytes: "},
     {"Bericht mit %d statt %d Einträgen, Bildzähler %08X, erste Adresse %08X.",
      "Report with %d instead of %d entries, frame counter %08X, first address %08X."},
-    {"bei Freischaltungen", "on unlocks"},
-    {"Goldblitz testen", "Test gold flash"},
     // Dateien auf die SD-Karte der SAROO. Die beiden Knopftexte gehen über
     // eine Variable an T().
     {"Dateien auf die SAROO-Karte", "Files to the SAROO card"},
@@ -331,11 +378,6 @@ const Paar kTabelle[] = {
      "unchanged."},
     {"Übertragung abgebrochen: Der Anschluss nimmt nichts mehr an.",
      "Transfer aborted: the port no longer accepts data."},
-    {"Goldblitz: erst mit der SAROO verbinden.", "Gold flash: connect to the SAROO first."},
-    {"Softcore, bis das Spiel mit gesperrten Speicherständen neu startet",
-     "Softcore until the game restarts with save states locked"},
-    {"Softcore: seit dem Spielstart wurde ein Speicherstand geladen",
-     "Softcore: a save state was loaded since the game started"},
     {"Hardcore ist eingeschaltet, zählt aber erst, wenn die Konsole gesperrte "
      "Speicherstände meldet. Bis dahin werden Freischaltungen als Softcore gemeldet. "
      "Spiel einmal neu starten.",
@@ -385,10 +427,10 @@ const Paar kTabelle[] = {
     {"Frage RetroAchievements nach Prüfsumme ", "Asking RetroAchievements for checksum "},
     {"Nachfrage bei RetroAchievements fehlgeschlagen: ",
      "Request to RetroAchievements failed: "},
-    {"RetroAchievements kennt diesen Abzug nicht (Prüfsumme %s). Live-Werte laufen weiter, "
-     "es gibt nur nichts auszuwerten.",
-     "RetroAchievements does not know this dump (checksum %s). Live values keep running, "
-     "there is just nothing to evaluate."},
+    {"RetroAchievements kennt diesen Abzug nicht (Prüfsumme %s). Deshalb gibt es hier keine "
+     "Achievements und keine Live-Werte.",
+     "RetroAchievements does not know this dump (checksum %s), so there are no achievements "
+     "and no live values here."},
     {"Achievement-Set nicht ladbar: ", "Could not load the achievement set: "},
     {"Sitzung nicht gestartet: ", "Session not started: "},
     {"%s geladen: %d Achievements, %d bereits freigeschaltet.",
@@ -397,10 +439,10 @@ const Paar kTabelle[] = {
      "nicht. Deshalb gibt es nichts auszuwerten und keine Watch-Adressen zu beobachten.",
      "RetroAchievements returns %d achievement(s), but all of them are unofficial and do "
      "not count. So there is nothing to evaluate and no watch addresses to observe."},
-    {"Für dieses Spiel gibt es bei RetroAchievements noch keine Achievements. Erkennung und "
-     "Live-Werte laufen trotzdem, es gibt nur nichts auszuwerten.",
-     "There are no achievements for this game on RetroAchievements yet. Detection and live "
-     "values still work, there is just nothing to evaluate."},
+    {"Für dieses Spiel gibt es bei RetroAchievements noch keine Achievements, deshalb auch "
+     "keine Live-Werte.",
+     "There are no achievements for this game on RetroAchievements yet, so there are no live "
+     "values either."},
     {"%d Achievement(s) nutzen Merkmale, die hier nicht abbildbar sind, und werden nie "
      "feuern.",
      "%d achievement(s) use features that cannot be mapped here and will never trigger."},
@@ -418,7 +460,6 @@ const Paar kTabelle[] = {
     {"saroocfg.txt geschrieben, Sicherung: ", "saroocfg.txt written, backup: "},
     {"%d neue Kennung(en) in der Nachschlagetabelle.", "%d new ID(s) in the lookup table."},
     {"Fehler: ", "Error: "},
-    {"Schreiben fehlgeschlagen: ", "Writing failed: "},
     {"ROM-Ordner der SD-Karte", "ROM folder on the SD card"},
     {"Ordner wählen…", "Choose folder…"},
     {"ROM-Ordner wählen", "Choose ROM folder"},
@@ -456,24 +497,9 @@ const Paar kTabelle[] = {
     {"Kein gültiger Saturn-Kopf gefunden. Falsches Abbild, falsche Spur, oder ein "
      "unübliches Sektorformat.",
      "No valid Saturn header found. Wrong image, wrong track, or an unusual sector format."},
-    {"zu viele Adressen", "too many addresses"},
-    {"Config-Puffer zu klein", "config buffer too small"},
-    {"%d Paare, der Puffer fasst etwa %d.", "%d pairs, the buffer holds about %d."},
-    {"bereit", "ready"},
-    {"Messung", "Measurement"},
-    {"normal (nur Daten)", "normal (data only)"},
-    {"alter Satz mit Hook-Code", "old set with hook code"},
-    {"Hook-Satz ohne Vektorzeile", "Hook set without the vector line"},
-    {"Nur zur Fehlersuche. Außer bei der ersten Stufe liefert der Hook keine oder "
-     "unvollständige Werte.",
-     "For diagnostics only. Except for the first setting the hook delivers no or "
-     "incomplete values."},
-    {"nur zuhören, nichts senden", "listen only, send nothing"},
-    {"Kein Hook-Satz, keine Dateiübertragung.",
-     "No hook set, no file transfer."},
-    {"Mailbox an anderer Adresse", "Mailbox at a different address"},
-    {"Schreibt den Satz nach 0x02380000 statt 0x023F0000. Der Hook liefert dann keine Werte.",
-     "Writes the set to 0x02380000 instead of 0x023F0000. The hook delivers no values then."},
+    {"Set zu groß",
+     "set too large"},
+            {"bereit", "ready"},
     {"%d/%d · %d %% · noch etwa %d:%02d min", "%d/%d · %d %% · about %d:%02d min left"},
     {"%d/%d · %d %% · noch etwa %d s", "%d/%d · %d %% · about %d s left"},
     {"%d Achievement(s) nutzen nicht abbildbare Merkmale und werden nie feuern.",
@@ -513,16 +539,9 @@ const Paar kTabelle[] = {
     {"Sicherung konnte nicht angelegt werden, es wurde nichts geschrieben.",
      "Could not create a backup, nothing was written."},
     {"saroocfg.txt nicht beschreibbar.", "saroocfg.txt is not writable."},
-    {"%d Watch-Adressen, aber ra_mailbox.c akzeptiert nur %d. Dort zuerst erhöhen und den "
-     "Patch neu bauen, sonst schneidet die Firmware überzählige Einträge ohne Fehlermeldung "
-     "ab.",
-     "%d watch addresses, but ra_mailbox.c only accepts %d. Raise it there first and rebuild "
-     "the patch, otherwise the firmware silently drops the extra entries."},
-    {"%d Watch-Adressen brauchen mehr Platz als bis zum Hook-Code bei +0x%x verfügbar ist "
-     "(höchstens %d).",
-     "%d watch addresses need more space than is available up to the hook code at +0x%x "
-     "(at most %d)."},
-
+    {"Das Achievement-Set ist zu groß für RAW-TURN. Das Spiel läuft normal, aber ohne Achievements.",
+     "The achievement set is too large for RAW-TURN. The game runs normally, but without achievements."},
+    
     // --- Netz und RetroAchievements ---------------------------------------
     {"WinHttpOpen fehlgeschlagen", "WinHttpOpen failed"},
     {"Verbindung zu %s fehlgeschlagen", "Connection to %s failed"},
@@ -535,34 +554,194 @@ const Paar kTabelle[] = {
     {"Der Server hat die Anfrage abgelehnt.", "The server rejected the request."},
     {"Anmeldung ohne Zugangsmarke, das sollte nicht vorkommen.",
      "Login returned no token, this should not happen."},
+
+    // --- Firmware ueber USB, Freischalt-Anzeige ----------------------------
+    {"ACHIEVEMENT FREIGESCHALTET!",
+     "ACHIEVEMENT UNLOCKED!"},
+    {"Alle Dateien",
+     "All files"},
+    {"Update",
+     "Update"},
+    {"Die RAW-TURN-Firmware läuft schon auf der SAROO und ist aktuell.",
+     "The RAW-TURN firmware is already running on the SAROO and is up to date."},
+    {"Die RAW-TURN-Firmware läuft schon auf der SAROO.",
+     "The RAW-TURN firmware is already running on the SAROO."},
+    {"Die SD-Karte kann in der SAROO bleiben.",
+     "The SD card can stay in the SAROO."},
+    {"Firmware über USB aufspielen",
+     "Install firmware over USB"},
+    {"Dafür das Spiel verlassen und ins SAROO-Menü wechseln.",
+     "Leave the game and go to the SAROO menu first."},
+    {"Firmware wird übertragen. Saturn nicht ausschalten.",
+     "Transferring firmware. Do not switch the Saturn off."},
+    {"Firmware übertragen. Saturn jetzt einmal aus- und wieder einschalten.",
+     "Firmware transferred. Now switch the Saturn off and on once."},
+    {"Die Übertragung hat nicht geklappt. Details stehen im Protokoll.",
+     "The transfer did not succeed. Details are in the log."},
+        {"Firmware",
+     "Firmware"},
+    {"Die RAW-TURN-Firmware fehlt noch.",
+     "The RAW-TURN firmware is not installed yet."},
+    {"Schließ den USB-Adapter der SAROO an den PC an und schalte die Saturn ein.",
+     "Connect the SAROO's USB adapter to the PC and switch the Saturn on."},
+    {"Die Saturn muss im SAROO-Menü stehen.",
+     "The Saturn has to be in the SAROO menu."},
+    {"Die SD-Karte muss in der SAROO stecken und der USB-Adapter am PC. Schalte die Saturn ein. RAW-TURN verbindet sich von selbst.",
+     "The SD card has to be in the SAROO and the USB adapter connected to the PC. Switch the Saturn on. RAW-TURN connects by itself."},
+    {"Die SAROO antwortet nicht auf Befehle. Schalte die Saturn aus und wieder ein und versuche es noch einmal.",
+     "The SAROO does not respond to commands. Switch the Saturn off and on and try again."},
+    {"Auf der SAROO läuft nicht die offizielle Firmware v0.9. Spiele die Firmware mit der SD-Karte im PC auf.",
+     "The SAROO is not running the official firmware v0.9. Install the firmware with the SD card in the PC."},
+    {"Die Übertragung wurde unterbrochen. Schalte die Saturn aus und wieder ein und versuche es noch einmal.",
+     "The transfer was interrupted. Switch the Saturn off and on and try again."},
+    {"Die Firmware auf der SD-Karte ist unvollständig. Schalte die Saturn nicht aus und versuche es noch einmal. Hilft das nicht, spiele die Firmware mit der SD-Karte im PC auf.",
+     "The firmware on the SD card is incomplete. Do not switch the Saturn off and try again. If that does not help, install the firmware with the SD card in the PC."},
+    {"Firmware erfolgreich übertragen.",
+     "Firmware transferred successfully."},
+    {"Schalte die Saturn jetzt einmal aus und wieder ein.",
+     "Now switch the Saturn off and on once."},
+    {"Geschafft! Die RAW-TURN-Firmware läuft auf der SAROO.",
+     "Done! The RAW-TURN firmware is running on the SAROO."},
+    {"Spiel vorbereitet. Starte es jetzt noch einmal, dann zählen die Achievements.",
+     "Game prepared. Start it once more now, then the achievements count."},
+    {"Die Spiele ließen sich nicht lesen. Stelle die Saturn ins SAROO-Menü und versuche es noch einmal.",
+     "The games could not be read. Put the Saturn in the SAROO menu and try again."},
+    {"Fertig: %d Spiele vorbereitet, %d ohne Achievements.",
+     "Done: %d games prepared, %d without achievements."},
+    {"%d ließen sich nicht vorbereiten.",
+     "%d could not be prepared."},
+    {"Die Saturn so lange nicht bedienen und nicht ausschalten.",
+     "Do not use the Saturn or switch it off meanwhile."},
+    {"RAW-TURN kann alle Spiele auf der SD-Karte auf einmal vorbereiten. Dann zählen die Achievements schon beim ersten Start. Das dauert einige Minuten.",
+     "RAW-TURN can prepare all games on the SD card at once. Achievements then count from the first start. This takes a few minutes."},
+    {"Melde dich dafür zuerst bei RetroAchievements an.",
+     "Log in to RetroAchievements first."},
+    {"Alle Spiele über USB vorbereiten",
+     "Prepare all games over USB"},
+    {"Das Lesen der Spiele wurde unterbrochen. Schalte die Saturn einmal aus und wieder ein und versuche es noch einmal.",
+     "Reading the games was interrupted. Switch the Saturn off and on again and try once more."},
+    {"Einzelheiten zu den Achievements ein-/ausklappen", "Show/hide achievement details"},
+    {"Gerade läuft ein Spiel. Geh auf der Saturn zurück ins SAROO-Menü.",
+     "A game is running. Go back to the SAROO menu on the Saturn."},
+    {"Spiele werden vorbereitet: %d %%",
+     "Preparing games: %d %%"},
+    {"Alles eingerichtet und vorbereitet. Starte jetzt ein Spiel.",
+     "Everything is set up and prepared. Start a game now."},
+    {"Die SAROO konnte das Spiel nicht lesen. Prüfe, ob es sich auf der Saturn starten lässt.",
+     "The SAROO could not read the game. Check whether it starts on the Saturn."},
+    {"Die SAROO hat das Speichern nicht bestätigt.",
+     "The SAROO did not confirm saving."},
+    {"%d Punkte",
+     "%d points"},
+    {"%d Punkte Softcore",
+     "%d softcore points"},
+    {"Stände anzeigen",
+     "Show saves"},
+    {"Platz %d",
+     "Slot %d"},
+    {"Platz 1 bis 4 speicherst und lädst du hier im Programm. Unter \"Controller\" liegen die Stände, die du beim Spielen mit L + R + Unten anlegst. Die letzten 10 bleiben erhalten, geladen werden sie hier.",
+     "You save and load slots 1 to 4 here in the program. \"Controller\" holds the states you create while playing with L + R + Down. The last 10 are kept, and you load them here."},
+    {"\"Stände anzeigen\" liest von der SD-Karte, welche Plätze belegt sind.",
+     "\"Show saves\" reads from the SD card which slots are in use."},
+    {"Zurück zur Original-Firmware",
+     "Back to the original firmware"},
+    {"Original-Firmware aufspielen",
+     "Install original firmware"},
+    {"Fertig. Auf der SAROO läuft wieder die Original-Firmware.",
+     "Done. The SAROO is running the original firmware again."},
+    {"Spielt über USB wieder die offizielle SAROO-Firmware v0.9 auf. Spiele und Spielstände bleiben erhalten. Achievements gibt es danach erst wieder, wenn du die RAW-TURN-Firmware neu aufspielst.",
+     "Installs the official SAROO firmware v0.9 again over USB. Games and saves are kept. Achievements only work again after you reinstall the RAW-TURN firmware."},
+        {"Optional: Firmware über den PC aufspielen (SD-Karte am PC angeschlossen)",
+     "Optional: install the firmware from the PC (SD card connected to the PC)"},
+        {"Ohne Vorbereitung beenden",
+     "Finish without preparing"},
+    {"Lade die offizielle SAROO-Firmware v0.9 als Grundlage. RAW-TURN baut seine Änderungen ein und spielt sie dann auf.",
+     "Downloading the official SAROO firmware v0.9 as the base. RAW-TURN adds its changes and then installs the result."},
+        {"Ist die Saturn aus, schalte sie ein. Läuft sie schon, schalte sie einmal aus und wieder ein.",
+     "If the Saturn is off, turn it on. If it is already running, turn it off and on again."},
+    {"Auf der SAROO läuft schon die Original-Firmware.",
+     "The SAROO is already running the original firmware."},
+    {"Startet die SAROO nicht mehr richtig: SD-Karte in den PC stecken, RAW-TURN neu starten und den Einrichtungsassistenten öffnen. Im Schritt Firmware gibt es für die SD-Karte am PC den Knopf \"Original wiederherstellen\".",
+     "If the SAROO no longer starts properly: put the SD card into the PC, restart RAW-TURN and open the setup wizard. In the firmware step, the section for the SD card on the PC has the button \"Restore original\"."},
+    {"(Die Original-Firmware lässt sich jederzeit in den Optionen wiederherstellen.)",
+     "(You can restore the original firmware at any time in the options.)"},
+    {"Alles eingerichtet. Jetzt fehlen nur noch die Spiele.",
+     "Everything is set up. Only the games are left."},
+    {"Deine Spiele (ROMs) und Spielstände werden dabei nicht verändert. RAW-TURN legt nur kleine eigene Dateien auf der Karte ab.",
+     "Your games (ROMs) and saves are not changed. RAW-TURN only puts small files of its own on the card."},
+    {"(Ohne Vorbereitung startest du jedes Spiel beim ersten Mal zweimal, damit die Achievements zählen.)",
+     "(Without preparing, you start each game twice the first time so the achievements count.)"},
 };
 
-const std::unordered_map<std::string, const char*>& Tabelle() {
+const Weitere kWeitere[] = {
+#include "core/i18n_weitere.inc"
+};
+
+using Zeile = std::array<const char*, kSprachAnzahl>;
+
+const std::unordered_map<std::string, Zeile>& Tabelle() {
     // Einmal aufgebaut, danach nur gelesen -- aus jedem Thread sicher.
-    static const std::unordered_map<std::string, const char*> t = [] {
-        std::unordered_map<std::string, const char*> m;
-        for (const Paar& p : kTabelle) m.emplace(p.de, p.en);
+    static const std::unordered_map<std::string, Zeile> t = [] {
+        std::unordered_map<std::string, Zeile> m;
+        for (const Paar& p : kTabelle) {
+            Zeile z{};
+            z[(int)Sprache::De] = p.de;
+            z[(int)Sprache::En] = p.en;
+            m.emplace(p.de, z);
+        }
+        for (const Weitere& w : kWeitere) {
+            const auto it = m.find(w.de);
+            if (it == m.end()) continue;
+            for (int i = 0; i < 5; ++i) it->second[(int)Sprache::Es + i] = w.text[i];
+        }
         return m;
     }();
     return t;
 }
+
+struct SprachInfo { const char* kennung; const char* name; };
+const SprachInfo kSprachen[kSprachAnzahl] = {
+    {"de", "Deutsch"}, {"en", "English"}, {"es", "Español"}, {"pt", "Português (Brasil)"},
+    {"fr", "Français"}, {"it", "Italiano"}, {"pl", "Polski"},
+};
 
 }  // namespace
 
 void SpracheSetzen(Sprache s) { gSprache = (int)s; }
 Sprache AktuelleSprache()     { return (Sprache)gSprache.load(); }
 
-const char* Kennung(Sprache s) { return s == Sprache::En ? "en" : "de"; }
+const char* Kennung(Sprache s) { return kSprachen[(int)s].kennung; }
+const char* Name(Sprache s)    { return kSprachen[(int)s].name; }
 
 Sprache AusKennung(const char* kennung) {
-    return (kennung && std::strcmp(kennung, "en") == 0) ? Sprache::En : Sprache::De;
+    for (int i = 0; kennung && i < kSprachAnzahl; ++i)
+        if (std::strcmp(kennung, kSprachen[i].kennung) == 0) return (Sprache)i;
+    return Sprache::De;
 }
 
-const char* T(const char* de) {
-    if (!de || gSprache.load() != (int)Sprache::En) return de;
+const char* TIn(Sprache s, const char* de) {
+    if (!de || s == Sprache::De) return de;
     const auto& t = Tabelle();
     const auto it = t.find(de);
-    return it == t.end() ? de : it->second;
+    if (it == t.end()) return de;
+    const char* text = it->second[(int)s];
+    return text ? text : it->second[(int)Sprache::En];
+}
+
+const char* T(const char* de) { return TIn((Sprache)gSprache.load(), de); }
+
+std::vector<const char*> AlleSchluessel() {
+    std::vector<const char*> v;
+    for (const Paar& p : kTabelle) v.push_back(p.de);
+    return v;
+}
+
+bool Vollstaendig(const char* de) {
+    const auto it = Tabelle().find(de);
+    if (it == Tabelle().end()) return false;
+    for (const char* text : it->second)
+        if (!text || !*text) return false;
+    return true;
 }
 
 }  // namespace i18n

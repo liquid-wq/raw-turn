@@ -66,6 +66,11 @@ std::vector<std::string> FindeAbbilder(const std::string& ordner, bool rekursiv)
 std::vector<uint32_t> WatchAdressen(const std::vector<RaAchievement>& achievements,
                                     int* nicht_abbildbar);
 
+// Dasselbe fuer das Rich-Presence-Skript. Leer, wenn es keines gibt, wenn es
+// unlesbar ist oder wenn es Zeigern folgt: Deren Ziel kann der Hook nicht
+// beobachten, und ein halber Text waere ein falscher.
+std::vector<uint32_t> PraesenzAdressen(const std::string& skript);
+
 struct SetupErgebnis {
     std::string abbild;
     std::string kennung;
@@ -81,6 +86,7 @@ struct SetupErgebnis {
     int watch = 0;
     int paare = 0;
     bool installierbar = false;
+    bool praesenz = false;     // die Adressen des Rich-Presence-Skripts sind dabei
     std::string status;
     std::string hinweis;
     std::vector<std::string> zeilen;
@@ -98,10 +104,12 @@ SetupErgebnis VerarbeiteAbbild(const std::string& pfad, RaClient& client,
 // nachtragen, während das Spiel läuft; wirksam wird er beim nächsten Start
 // dieses Spiels, weil die SAROO die M_-Zeilen nur beim Laden ausführt.
 // `sperre`: SAVE und LOAD im Ingame-Menü sperren (Hardcore).
+// `praesenz`: Rich-Presence-Skript. Passen seine Adressen nicht mehr in den
+// Satz, bleiben sie weg; die Achievements gehen vor.
 SetupErgebnis HookFuerSpiel(const std::string& kennung, const std::string& name,
                             const std::string& md5, uint32_t gameid,
                             const std::vector<RaAchievement>& achievements,
-                            bool sperre);
+                            bool sperre, const std::string& praesenz = {});
 
 // Inhalt der Hook-Datei, die die Kartusche selbst ablegt. Vor den M_-Zeilen
 // steht "; <Spieltitel>": Die Firmware ueberspringt die Zeile, das

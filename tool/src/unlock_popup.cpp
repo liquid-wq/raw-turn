@@ -41,7 +41,8 @@ struct Eintrag {
     std::wstring titel, beschreibung;
     int punkte = 0;
     std::string badge_png;
-    bool englisch = false;
+    std::wstring kopf;
+    std::wstring einheit;
 };
 
 ULONG_PTR g_gdiplus = 0;
@@ -233,7 +234,7 @@ double Malen(Graphics& g) {
     // Texte
     const REAL lx = karte.X + 108.0f * s;
     const REAL lw = karte.Width - 122.0f * s;
-    Text(g, g_aktuell.englisch ? L"ACHIEVEMENT UNLOCKED!" : L"ACHIEVEMENT FREIGESCHALTET!",
+    Text(g, g_aktuell.kopf,
          RectF(lx, karte.Y + 16.0f * s, lw, 16.0f * s), 9.0f, true, kGold);
     Text(g, g_aktuell.titel, RectF(lx, karte.Y + 36.0f * s, lw, 26.0f * s), 14.0f, true,
          Color(255, 255, 255, 255));
@@ -257,7 +258,7 @@ double Malen(Graphics& g) {
     }
     if (g_aktuell.punkte > 0) {
         wchar_t p[32];
-        ::swprintf(p, 32, L"%d %ls", g_aktuell.punkte, g_aktuell.englisch ? L"pts" : L"Pkt");
+        ::swprintf(p, 32, L"%d %ls", g_aktuell.punkte, g_aktuell.einheit.c_str());
         Text(g, p, RectF(lx, leiste.Y - 16.0f * s, lw, 14.0f * s), 8.0f, true, kGold,
              StringAlignmentFar);
     }
@@ -398,7 +399,7 @@ bool Vorbereiten() {
 
 }  // namespace
 
-void Zeigen(const app::Freischaltung& f, bool englisch, float skalierung) {
+void Zeigen(const app::Freischaltung& f, const char* kopf, const char* einheit, float skalierung) {
     if (!Vorbereiten()) return;
     g_s = skalierung > 0.5f ? skalierung : 1.0f;
 
@@ -407,7 +408,8 @@ void Zeigen(const app::Freischaltung& f, bool englisch, float skalierung) {
     e.beschreibung = Breit(f.beschreibung);
     e.punkte = f.punkte;
     e.badge_png = f.badge_png;
-    e.englisch = englisch;
+    e.kopf = Breit(kopf);
+    e.einheit = Breit(einheit);
 
     if (g_laeuft) g_warteschlange.push_back(std::move(e));
     else Starten(std::move(e));

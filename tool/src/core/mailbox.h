@@ -35,7 +35,7 @@ constexpr int kKennungLaenge       = 16;
 constexpr int kEintragBreite       = 12;            // ADDR + SIZE/PAD + VALUE
 constexpr int kCodeOffset          = 0x1000;
 
-// Statuswort, Gegenstueck in ra_ingame.c (RA_STATUS_WORT).
+// Statuswort der Saturn-Firmware.
 //
 // Das Wort +0x04 nutzen weder der Hook noch die STM32. Der Hook-Satz schreibt
 // hinein, ob Speichern und Laden gesperrt sein sollen. Die Saturn-Firmware
@@ -50,8 +50,8 @@ constexpr uint32_t kStatusKenn       = 0x52530000u;   // "RS"
 constexpr uint32_t kStatusGesperrt   = 0x0001u;
 constexpr uint32_t kStatusGeladen    = 0x0002u;       // seit Spielstart ein Stand geladen
 
-// Muss mit RA_MAX_ENTRIES in ra_mailbox.c und RA_MAX_WATCH in ra_ingame.c
-// uebereinstimmen. Obergrenzen: Konfigurationspuffer der SAROO (kMaxPaare in
+// Muss mit der Grenze der Firmware uebereinstimmen. Obergrenzen:
+// Konfigurationspuffer der SAROO (kMaxPaare in
 // setup.cpp) und der Platz bis zur Kennung bei +0xFF0 (336 Eintraege).
 constexpr int kFirmwareMaxEintraege = 300;
 
